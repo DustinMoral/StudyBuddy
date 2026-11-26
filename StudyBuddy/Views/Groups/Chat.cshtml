@@ -1,0 +1,80 @@
+﻿@model ChatVm
+@{
+    ViewData["Title"] = "Chat";
+    var back = Url.Action("Details", "Groups", new { id = Model.GroupId });
+}
+<div class="page-nav fade-in"><partial name="_BackButton" model="back" /></div>
+<div class="mb-2 fade-in">
+    <h4 class="mb-0">@Model.Title</h4>
+    <div class="small text-muted">@Model.Subtitle</div>
+    <small class="text-muted"><span id="dot" class="live-dot warn me-1"></span><span id="status">Connecting…</span></small>
+</div>
+<div class="card shadow-sm fade-in">
+    <div id="messages" class="card-body chat-box d-flex flex-column gap-2"></div>
+    <div class="card-footer">
+        <form id="chatForm" class="input-group">
+            <input id="msgInput" class="form-control" maxlength="1000" autocomplete="off" placeholder="Type a message…" />
+            <button id="sendBtn" class="btn btn-primary" disabled>Send</button>
+        </form>
+        <div id="err" class="text-danger small mt-1"></div>
+    </div>
+</div>
+@section Scripts {
+    <script src="https://cdn.jsdelivr.net/npm/@@microsoft/signalr@8.0.7/dist/browser/signalr.min.js"></script>
+    <script>
+        const groupId = @Model.GroupId, myId = @Model.MyId;
+        const initial = @Json.Serialize(Model.Messages);
+        const box = document.getElementById('messages'), input = document.getElementById('msgInput'),
+              btn = document.getElementById('sendBtn'), statusEl = document.getElementById('status'),
+              dot = document.getElementById('dot'), err = document.getElementById('err');
+
+        // state: 'ok' (olive, pulsing), 'warn' (amber, pulsing), 'off' (brick, still)
+        function setStatus(text, state) {
+          statusEl.textContent = text;
+          dot.className = 'live-dot me-1' + (state === 'ok' ? '' : ' ' + state);
+        }
+
+        function addMessage(m, animate) {
+          const mine = m.userId === myId;
+          const wrap = document.createElement('div');
+          wrap.className = 'd-flex ' + (mine ? 'justify-content-end' : 'justify-content-start') + (animate ? ' fade-in' : '');
+          const bubble = document.createElement('div');
+          bubble.className = 'bubble ' + (mine ? 'bubble-me' : 'bubble-other');
+          const head = document.createElement('div');
+          head.className = 'b-name';
+          head.textContent = mine ? 'You' : m.sender;
+          const body = document.createElement('div');
+          body.className = 'b-body';
+          body.textContent = m.content;
+          const time = document.createElement('div');
+          time.className = 'b-time';
+          time.textContent = new Date(m.sentAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+          bubble.append(head, body, time); wrap.append(bubble); box.append(wrap);
+          box.scrollTop = box.scrollHeight;
+        }
+        initial.forEach(m => addMessage(m, false));
+
+        const conn = new signalR.HubConnectionBuilder().withUrl('/chathub').withAutomaticReconnect().build();
+        conn.on('ReceiveMessage', m => addMessage(m, true));
+
+        async function join() {
+          try { await conn.invoke('JoinGroup', groupId); setStatus('Live', 'ok'); btn.disabled = false; }
+          catch (e) { setStatus('Not allowed', 'off'); err.textContent = e.message.replace(/^.*HubException: /, ''); btn.disabled = true; }
+        }
+        conn.onreconnecting(() => { setStatus('Reconnecting…', 'warn'); btn.disabled = true; });
+        conn.onreconnected(join);
+        conn.onclose(() => { setStatus('Disconnected. Refresh the page.', 'off'); btn.disabled = true; });
+        conn.start().then(join).catch(() => setStatus('Connection failed', 'off'));
+
+        document.getElementById('chatForm').addEventListener('submit', async e => {
+          e.preventDefault();
+          const text = input.value.trim();
+          if (!text) return;                       // empty / whitespace-only messages are never sent
+          err.textContent = '';
+          try { await conn.invoke('SendMessage', groupId, text); input.value = ''; }
+          catch (ex) { err.textContent = ex.message.replace(/^.*HubException: /, ''); }
+          input.focus();
+        });
+        box.scrollTop = box.scrollHeight;
+    </script>
+}

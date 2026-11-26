@@ -1,0 +1,17 @@
+﻿@model GroupForm
+@{
+    ViewData["Title"] = "Edit Group";
+    int? gid = ViewBag.Id;
+    var back = gid == null ? Url.Action("Index", "Groups") : Url.Action("Details", "Groups", new { id = gid });
+}
+<div class="row justify-content-center">
+    <div class="col-lg-7 fade-in">
+        <div class="page-nav"><partial name="_BackButton" model="back" /></div>
+        <div class="card shadow-sm">
+            <div class="card-body p-4">
+                <h3 class="mb-3">Edit study group</h3>
+                <partial name="_Form" model="Model" />
+            </div>
+        </div>
+    </div>
+</div>

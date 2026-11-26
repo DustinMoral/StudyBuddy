@@ -1,0 +1,13 @@
+﻿@model List<StudyGroup>
+@{
+    ViewData["Title"] = "My Groups";
+}
+<h2 class="mb-3">My Groups</h2>
+@if (!Model.Any())
+{
+    <div class="alert alert-info">You haven't joined any groups yet. <a asp-action="Index">Browse groups</a> or <a asp-action="Create">create one</a>.</div>
+}
+<div class="row g-3">@foreach (var g in Model) {
+<partial name="_Card" model="g" />
+}
+</div>

@@ -1,0 +1,87 @@
+﻿@model GroupForm
+@{
+    var todayIso = DateTime.Today.ToString("yyyy-MM-dd");
+}
+<form method="post" asp-antiforgery="true">
+    <div asp-validation-summary="ModelOnly" class="alert alert-danger"></div>
+
+    <div class="mb-3">
+        <label class="form-label d-block">Session type</label>
+        <div class="btn-group" role="group" aria-label="Session type">
+            <input type="radio" class="btn-check" name="SessionType" id="st-online" value="Online" checked="@(Model.SessionType == SessionKind.Online)" />
+            <label class="btn btn-outline-primary" for="st-online"><i class="bi bi-camera-video"></i> Online</label>
+            <input type="radio" class="btn-check" name="SessionType" id="st-physical" value="Physical" checked="@(Model.SessionType == SessionKind.Physical)" />
+            <label class="btn btn-outline-primary" for="st-physical"><i class="bi bi-geo-alt"></i> Physical Meetup</label>
+        </div>
+        <span asp-validation-for="SessionType" class="text-danger small d-block"></span>
+    </div>
+
+    <div class="mb-3">
+        <label asp-for="Subject" class="form-label"></label>
+        <input asp-for="Subject" class="form-control" placeholder="e.g. Mathematics" required minlength="2" maxlength="100" data-trim />
+        <span asp-validation-for="Subject" class="text-danger small"></span>
+    </div>
+
+    <div class="mb-3">
+        <label asp-for="Topic" class="form-label"></label>
+        <input asp-for="Topic" class="form-control" placeholder="e.g. Linear Algebra" required minlength="2" maxlength="150" data-trim />
+        <span asp-validation-for="Topic" class="text-danger small"></span>
+    </div>
+
+    <div class="row g-3 mb-3">
+        <div class="col-sm-6">
+            <label asp-for="Date" class="form-label"></label>
+            <input asp-for="Date" type="date" asp-format="{0:yyyy-MM-dd}" class="form-control" required min="@todayIso" data-min-today />
+            <span asp-validation-for="Date" class="text-danger small"></span>
+        </div>
+        <div class="col-sm-6">
+            <label asp-for="Time" class="form-label"></label>
+            <input asp-for="Time" type="time" asp-format="{0:HH:mm}" class="form-control" required />
+            <span asp-validation-for="Time" class="text-danger small"></span>
+        </div>
+    </div>
+
+    <div class="mb-3" id="locationWrap">
+        <label asp-for="Location" class="form-label"></label>
+        <input asp-for="Location" class="form-control" placeholder="e.g. Main Library, Room 204" maxlength="200" data-trim />
+        <span asp-validation-for="Location" class="text-danger small"></span>
+    </div>
+
+    <div class="mb-3">
+        <label asp-for="Description" class="form-label"></label>
+        <textarea asp-for="Description" rows="4" class="form-control" required maxlength="1000" data-trim></textarea>
+        <span asp-validation-for="Description" class="text-danger small"></span>
+    </div>
+
+    <button class="btn btn-primary">Save group</button>
+    <a asp-action="Index" class="btn btn-link">Cancel</a>
+</form>
+
+<script>
+    (function () {
+      const physical = document.getElementById('st-physical');
+      const wrap = document.getElementById('locationWrap');
+      const loc = document.getElementById('Location');
+      const date = document.getElementById('Date');
+      const time = document.getElementById('Time');
+
+      // Location is only shown (and required) for Physical Meetup
+      function syncType() {
+        const on = physical.checked;
+        wrap.classList.toggle('d-none', !on);
+        loc.required = on;
+        loc.disabled = !on;
+      }
+      document.querySelectorAll('input[name=SessionType]').forEach(r => r.addEventListener('change', syncType));
+      syncType();
+
+      // If today is picked, the time cannot be earlier than now
+      function syncTime() {
+        const d = new Date(), pad = n => String(n).padStart(2, '0');
+        const today = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+        time.min = date.value === today ? `${pad(d.getHours())}:${pad(d.getMinutes())}` : '';
+      }
+      date.addEventListener('change', syncTime);
+      syncTime();
+    })();
+</script>

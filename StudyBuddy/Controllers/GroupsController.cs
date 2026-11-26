@@ -1,0 +1,167 @@
+﻿using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using StudyBuddy.Data;
+using StudyBuddy.Models;
+namespace StudyBuddy.Controllers;
+
+[Authorize]
+public class GroupsController(AppDbContext db) : Controller
+{
+    int Uid => int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+    Task<bool> IsMember(int gid) => db.Members.AnyAsync(m => m.GroupId == gid && m.UserId == Uid);
+    IQueryable<StudyGroup> Query() => db.Groups.Include(g => g.Creator).Include(g => g.Members);
+    async Task LoadMyIds() => ViewBag.MyIds = (await db.Members.Where(m => m.UserId == Uid).Select(m => m.GroupId).ToListAsync()).ToHashSet();
+
+    static void Apply(StudyGroup g, GroupForm f)
+    {
+        g.Subject = f.Subject;
+        g.Topic = f.Topic;
+        g.SessionType = f.SessionType;
+        g.Date = f.Date!.Value;
+        g.Time = f.Time!.Value;
+        g.Location = f.SessionType == SessionKind.Physical ? f.Location : null;   // Online groups never keep a location
+        g.Description = f.Description;
+    }
+
+    public async Task<IActionResult> Index(string? q)
+    {
+        var query = Query();
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            q = q.Trim();
+            query = query.Where(g => g.Subject.Contains(q) || g.Topic.Contains(q) || (g.Location != null && g.Location.Contains(q)));
+        }
+        await LoadMyIds(); ViewBag.Q = q;
+        return View(await query.OrderByDescending(g => g.Id).ToListAsync());
+    }
+
+    public async Task<IActionResult> My()
+    {
+        await LoadMyIds();
+        return View(await Query().Where(g => g.Members.Any(m => m.UserId == Uid)).OrderByDescending(g => g.Id).ToListAsync());
+    }
+
+    public async Task<IActionResult> Details(int id)
+    {
+        var g = await db.Groups.Include(x => x.Creator).Include(x => x.Members).ThenInclude(m => m.User).FirstOrDefaultAsync(x => x.Id == id);
+        if (g == null) return NotFound();
+        ViewBag.IsMember = g.Members.Any(m => m.UserId == Uid);
+        ViewBag.IsOwner = g.CreatorId == Uid;
+        return View(g);
+    }
+
+    [HttpGet] public IActionResult Create() => View(new GroupForm());
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> Create(GroupForm f)
+    {
+        if (!ModelState.IsValid) return View(f);
+        var g = new StudyGroup { CreatorId = Uid };
+        Apply(g, f);
+        g.Members.Add(new GroupMember { UserId = Uid });
+        db.Groups.Add(g);
+        await db.SaveChangesAsync();
+        TempData["Success"] = "Study group created.";
+        return RedirectToAction(nameof(Details), new { id = g.Id });
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> Edit(int id)
+    {
+        var g = await db.Groups.FindAsync(id);
+        if (g == null) return NotFound();
+        if (g.CreatorId != Uid) return Denied(id);
+        ViewBag.Id = id;
+        return View(new GroupForm
+        {
+            Subject = g.Subject,
+            Topic = g.Topic,
+            SessionType = g.SessionType,
+            Date = g.Date,
+            Time = g.Time,
+            Location = g.Location ?? "",
+            Description = g.Description
+        });
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> Edit(int id, GroupForm f)
+    {
+        var g = await db.Groups.FindAsync(id);
+        if (g == null) return NotFound();
+        if (g.CreatorId != Uid) return Denied(id);
+        if (!ModelState.IsValid) { ViewBag.Id = id; return View(f); }
+        Apply(g, f);
+        await db.SaveChangesAsync();
+        TempData["Success"] = "Study group updated.";
+        return RedirectToAction(nameof(Details), new { id });
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> Delete(int id)
+    {
+        var g = await Query().FirstOrDefaultAsync(x => x.Id == id);
+        if (g == null) return NotFound();
+        if (g.CreatorId != Uid) return Denied(id);
+        return View(g);
+    }
+
+    [HttpPost, ActionName("Delete"), ValidateAntiForgeryToken]
+    public async Task<IActionResult> DeleteConfirmed(int id)
+    {
+        var g = await db.Groups.FindAsync(id);
+        if (g == null) return NotFound();
+        if (g.CreatorId != Uid) return Denied(id);
+        db.Groups.Remove(g);
+        await db.SaveChangesAsync();
+        TempData["Success"] = "Study group deleted.";
+        return RedirectToAction(nameof(Index));
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> Join(int id)
+    {
+        if (!await db.Groups.AnyAsync(g => g.Id == id)) return NotFound();
+        if (!await IsMember(id))
+        {
+            db.Members.Add(new GroupMember { GroupId = id, UserId = Uid });
+            await db.SaveChangesAsync();
+            TempData["Success"] = "You joined the group.";
+        }
+        return RedirectToAction(nameof(Details), new { id });
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> Leave(int id)
+    {
+        var g = await db.Groups.FindAsync(id);
+        if (g == null) return NotFound();
+        if (g.CreatorId == Uid) { TempData["Error"] = "The creator can't leave the group. Delete it instead."; return RedirectToAction(nameof(Details), new { id }); }
+        var m = await db.Members.FirstOrDefaultAsync(x => x.GroupId == id && x.UserId == Uid);
+        if (m != null) { db.Members.Remove(m); await db.SaveChangesAsync(); TempData["Success"] = "You left the group."; }
+        return RedirectToAction(nameof(My));
+    }
+
+    public async Task<IActionResult> Chat(int id)
+    {
+        var g = await db.Groups.FindAsync(id);
+        if (g == null) return NotFound();
+        if (!await IsMember(id)) { TempData["Error"] = "Join this group to access its chat."; return RedirectToAction(nameof(Details), new { id }); }
+        var msgs = await db.Messages.Where(m => m.GroupId == id).OrderByDescending(m => m.Id).Take(100)
+            .Select(m => new MessageDto(m.UserId, m.User.Name, m.Content, m.SentAt)).ToListAsync();
+        msgs.Reverse();
+        var where = g.SessionType == SessionKind.Physical ? $"{g.SessionLabel} at {g.Location}" : g.SessionLabel;
+        return View(new ChatVm
+        {
+            GroupId = id,
+            Title = $"{g.Subject}: {g.Topic}",
+            Subtitle = $"{where}, {g.When}",
+            MyId = Uid,
+            Messages = msgs
+        });
+    }
+
+    IActionResult Denied(int id) { TempData["Error"] = "Only the group creator can do that."; return RedirectToAction(nameof(Details), new { id }); }
+}

@@ -1,0 +1,16 @@
+﻿@model List<StudyGroup>
+@{
+    ViewData["Title"] = "All Groups";
+}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <h2 class="mb-0">All Study Groups</h2>
+    <form method="get" class="d-flex gap-2"><input name="q" value="@ViewBag.Q" class="form-control" placeholder="Search subject or topic" /><button class="btn btn-outline-primary">Search</button></form>
+</div>
+@if (!Model.Any())
+{
+    <div class="alert alert-info">No study groups found. <a asp-action="Create">Create the first one.</a></div>
+}
+<div class="row g-3">@foreach (var g in Model) {
+<partial name="_Card" model="g" />
+}
+</div>

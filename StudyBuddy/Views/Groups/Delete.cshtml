@@ -1,0 +1,20 @@
+﻿@model StudyGroup
+@{
+    ViewData["Title"] = "Delete Group";
+    var back = Url.Action("Details", "Groups", new { id = Model.Id });
+}
+<div class="row justify-content-center">
+    <div class="col-lg-6 fade-in">
+        <div class="page-nav"><partial name="_BackButton" model="back" /></div>
+        <div class="card border-danger shadow-sm">
+            <div class="card-body p-4">
+                <h3 class="text-danger">Delete this group?</h3>
+                <p><strong>@Model.Subject: @Model.Topic</strong> and all its @Model.Members.Count member(s) and chat history will be permanently removed.</p>
+                <form asp-action="Delete" asp-route-id="@Model.Id" method="post">
+                    <button class="btn btn-danger">Delete group</button>
+                    <a asp-action="Details" asp-route-id="@Model.Id" class="btn btn-link">Cancel</a>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
