@@ -29,7 +29,14 @@ using (var scope = app.Services.CreateScope())
     Seeder.Seed(db, scope.ServiceProvider.GetRequiredService<IPasswordHasher<User>>());
 }
 
-app.UseStaticFiles();   // serves wwwroot/css/site.css
+// ---- Global error handling (must be first in the pipeline) ----
+// Unhandled exceptions -> /Home/Error (HTTP 500)
+app.UseExceptionHandler("/Home/Error");
+// Empty 4xx/5xx responses (unknown URL, NotFound(), Forbid...) -> /Home/Error?statusCode=404 etc.
+// The original status code is kept, so the browser still receives a real 404.
+app.UseStatusCodePagesWithReExecute("/Home/Error", "?statusCode={0}");
+
+app.UseStaticFiles();
 app.UseRouting();
 app.UseAuthentication();
 app.UseAuthorization();
