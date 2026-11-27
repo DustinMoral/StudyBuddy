@@ -7,7 +7,8 @@ public enum SessionKind { Online = 0, Physical = 1 }
 public class User
 {
     public int Id { get; set; }
-    [MaxLength(100)] public string Name { get; set; } = "";
+    [MaxLength(100)] public string Name { get; set; } = "";       // Full Name (display name)
+    [MaxLength(12)] public string Username { get; set; } = "";    // unique (case-insensitive), stored exactly as typed, used to log in
     [MaxLength(200)] public string Email { get; set; } = "";
     [MaxLength(300)] public string Bio { get; set; } = "";
     public string PasswordHash { get; set; } = "";
@@ -58,18 +59,27 @@ public class RegisterVm
 {
     string _name = "";
 
-    [Required(ErrorMessage = "Name is required.")]
-    [StringLength(100, MinimumLength = 2, ErrorMessage = "Name must be 2 to 100 characters.")]
+    [Required(ErrorMessage = "Full name is required.")]
+    [StringLength(100, MinimumLength = 2, ErrorMessage = "Full name must be 2 to 100 characters.")]
+    [Display(Name = "Full name")]
     public string Name { get => _name; set => _name = InputText.Clean(value); }   // trimmed on bind
+
+    // Letters (upper or lower case), numbers and underscores. Case is kept exactly as typed.
+    // \z (not $) so a trailing newline can't sneak through.
+    [Required(ErrorMessage = "Username is required.")]
+    [StringLength(12, MinimumLength = 8, ErrorMessage = "Username must be 8 to 12 characters.")]
+    [RegularExpression(@"^[A-Za-z0-9_]+\z", ErrorMessage = "Username can only contain letters (A-Z, a-z), numbers and underscores (no spaces).")]
+    public string Username { get; set; } = "";
 
     [Required(ErrorMessage = "Email is required.")]
     [EmailAddress(ErrorMessage = "Enter a valid email address.")]
     [StringLength(200)]
     [NoSpaces]
+    [Display(Name = "Email address")]
     public string Email { get; set; } = "";
 
     [Required(ErrorMessage = "Password is required.")]
-    [StringLength(100, MinimumLength = 8, ErrorMessage = "Password must be 8 to 100 characters.")]
+    [StringLength(12, MinimumLength = 8, ErrorMessage = "Password must be 8 to 12 characters.")]
     [NoSpaces]
     [DataType(DataType.Password)]
     public string Password { get; set; } = "";
@@ -84,10 +94,10 @@ public class RegisterVm
 
 public class LoginVm
 {
-    [Required(ErrorMessage = "Email is required.")]
-    [EmailAddress(ErrorMessage = "Enter a valid email address.")]
+    [Required(ErrorMessage = "Username is required.")]
+    [StringLength(30, ErrorMessage = "Username can be at most 30 characters.")]
     [NoSpaces]
-    public string Email { get; set; } = "";
+    public string Username { get; set; } = "";
 
     [Required(ErrorMessage = "Password is required.")]
     [NoSpaces]

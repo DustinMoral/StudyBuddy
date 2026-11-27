@@ -23,7 +23,7 @@ public class ChangePasswordVm
     public string CurrentPassword { get; set; } = "";
 
     [Required(ErrorMessage = "Enter a new password.")]
-    [StringLength(100, MinimumLength = 8, ErrorMessage = "New password must be 8 to 100 characters.")]
+    [StringLength(12, MinimumLength = 8, ErrorMessage = "New password must be 8 to 12 characters.")]
     [NoSpaces]
     [DataType(DataType.Password)]
     [Display(Name = "New password")]

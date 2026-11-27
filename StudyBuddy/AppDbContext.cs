@@ -13,6 +13,13 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     protected override void OnModelCreating(ModelBuilder b)
     {
         b.Entity<User>().HasIndex(u => u.Email).IsUnique();
+
+        // Usernames keep the case the user typed ("Maria_S"), but "maria_s" counts as the same name.
+        // SQLite's NOCASE collation makes comparisons and the unique index case-insensitive.
+        // (If you switch to SQL Server, remove this line: its default collation is already case-insensitive.)
+        b.Entity<User>().Property(u => u.Username).UseCollation("NOCASE");
+        b.Entity<User>().HasIndex(u => u.Username).IsUnique();
+
         b.Entity<GroupMember>().HasIndex(m => new { m.GroupId, m.UserId }).IsUnique();
         b.Entity<StudyGroup>().HasOne(g => g.Creator).WithMany().HasForeignKey(g => g.CreatorId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<GroupMember>().HasOne(m => m.Group).WithMany(g => g.Members).HasForeignKey(m => m.GroupId).OnDelete(DeleteBehavior.Cascade);
@@ -27,10 +34,15 @@ public static class Seeder
     public static void Seed(AppDbContext db, IPasswordHasher<User> hasher)
     {
         if (db.Users.Any()) return;
-        User U(string n, string e) { var u = new User { Name = n, Email = e }; u.PasswordHash = hasher.HashPassword(u, "Password123!"); return u; }
-        var alice = U("Alice Santos", "alice@studybuddy.test");
-        var bob = U("Bob Reyes", "bob@studybuddy.test");
-        var carol = U("Carol Lim", "carol@studybuddy.test");
+        User U(string name, string username, string email)
+        {
+            var u = new User { Name = name, Username = username, Email = email };
+            u.PasswordHash = hasher.HashPassword(u, "Password123!");   // 12 characters
+            return u;
+        }
+        var alice = U("Alice Santos", "Alice_Santos", "alice@studybuddy.test");   // 12 chars
+        var bob = U("Bob Reyes", "Bob_Reyes", "bob@studybuddy.test");             // 9 chars
+        var carol = U("Carol Lim", "Carol_Lim", "carol@studybuddy.test");         // 9 chars
         db.Users.AddRange(alice, bob, carol);
         db.SaveChanges();
 

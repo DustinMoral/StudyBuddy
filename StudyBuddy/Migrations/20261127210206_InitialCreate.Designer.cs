@@ -11,7 +11,7 @@ using StudyBuddy.Data;
 namespace StudyBuddy.Migrations
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261127194405_InitialCreate")]
+    [Migration("20261127210206_InitialCreate")]
     partial class InitialCreate
     {
         /// <inheritdoc />
@@ -143,9 +143,18 @@ namespace StudyBuddy.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("Username")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("TEXT")
+                        .UseCollation("NOCASE");
+
                     b.HasKey("Id");
 
                     b.HasIndex("Email")
+                        .IsUnique();
+
+                    b.HasIndex("Username")
                         .IsUnique();
 
                     b.ToTable("Users");

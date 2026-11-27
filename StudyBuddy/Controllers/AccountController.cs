@@ -21,16 +21,27 @@ public class AccountController(AppDbContext db, IPasswordHasher<User> hasher) : 
     public async Task<IActionResult> Register(RegisterVm vm)
     {
         if (!ModelState.IsValid) return View(vm);
+
+        var username = vm.Username;                      // stored exactly as typed (upper/lower case kept)
         var email = vm.Email.Trim().ToLowerInvariant();
+
+        // The Username column uses a case-insensitive collation, so "Maria_S" and "maria_s" are the same username.
+        if (await db.Users.AnyAsync(u => u.Username == username))
+            ModelState.AddModelError(nameof(vm.Username), "This username is already taken. Please choose another.");
         if (await db.Users.AnyAsync(u => u.Email == email))
-        {
             ModelState.AddModelError(nameof(vm.Email), "This email is already registered.");
-            return View(vm);
-        }
-        var user = new User { Name = vm.Name.Trim(), Email = email };
+        if (!ModelState.IsValid) return View(vm);
+
+        var user = new User { Name = vm.Name, Username = username, Email = email };
         user.PasswordHash = hasher.HashPassword(user, vm.Password);
         db.Users.Add(user);
-        await db.SaveChangesAsync();
+        try { await db.SaveChangesAsync(); }
+        catch (DbUpdateException)   // two people registering the same username/email at the same moment
+        {
+            ModelState.AddModelError("", "That username or email was just taken. Please try different details.");
+            return View(vm);
+        }
+
         await SignInUser(user);
         TempData["Success"] = $"Welcome to StudyBuddy, {user.Name}!";
         return RedirectToAction("Index", "Groups");
@@ -43,11 +54,12 @@ public class AccountController(AppDbContext db, IPasswordHasher<User> hasher) : 
     {
         ViewBag.ReturnUrl = returnUrl;
         if (!ModelState.IsValid) return View(vm);
-        var email = vm.Email.Trim().ToLowerInvariant();
-        var user = await db.Users.FirstOrDefaultAsync(u => u.Email == email);
+
+        var username = vm.Username.Trim();               // case-insensitive match via the column collation
+        var user = await db.Users.FirstOrDefaultAsync(u => u.Username == username);
         if (user == null || hasher.VerifyHashedPassword(user, user.PasswordHash, vm.Password) == PasswordVerificationResult.Failed)
         {
-            ModelState.AddModelError("", "Invalid email or password.");
+            ModelState.AddModelError("", "Invalid username or password.");
             return View(vm);
         }
         await SignInUser(user);
