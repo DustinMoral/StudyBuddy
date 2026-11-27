@@ -1,13 +1,26 @@
 ﻿@model List<StudyGroup>
 @{
     ViewData["Title"] = "My Groups";
+    var empty = new EmptyStateVm
+    {
+        Icon = "bi-people",
+        Title = "You haven't joined any groups yet",
+        Text = "Join an existing study group to chat with classmates, or start your own.",
+        ActionText = "Browse groups",
+        ActionUrl = Url.Action("Index", "Groups"),
+        SecondaryText = "Create a group",
+        SecondaryUrl = Url.Action("Create", "Groups")
+    };
 }
-<h2 class="mb-3">My Groups</h2>
+<h2 class="mb-3 fade-in">My Groups</h2>
 @if (!Model.Any())
 {
-    <div class="alert alert-info">You haven't joined any groups yet. <a asp-action="Index">Browse groups</a> or <a asp-action="Create">create one</a>.</div>
+    <partial name="_EmptyState" model="empty" />
 }
-<div class="row g-3">@foreach (var g in Model) {
-<partial name="_Card" model="g" />
+else
+{
+    <div class="row g-3">@foreach (var g in Model) {
+    <partial name="_Card" model="g" />
 }
 </div>
+}

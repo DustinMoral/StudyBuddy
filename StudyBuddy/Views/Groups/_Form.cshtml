@@ -1,6 +1,15 @@
 ﻿@model GroupForm
 @{
     var todayIso = DateTime.Today.ToString("yyyy-MM-dd");
+
+    
+    var timeText = ""; var selAmPm = "AM";
+    if (Model.Time is { } tv)
+    {
+        var h12 = tv.Hour % 12 == 0 ? 12 : tv.Hour % 12;
+        timeText = $"{h12}:{tv.Minute:00}";
+        selAmPm = tv.Hour >= 12 ? "PM" : "AM";
+    }
 }
 <form method="post" asp-antiforgery="true">
     <div asp-validation-summary="ModelOnly" class="alert alert-danger"></div>
@@ -34,9 +43,21 @@
             <input asp-for="Date" type="date" asp-format="{0:yyyy-MM-dd}" class="form-control" required min="@todayIso" data-min-today />
             <span asp-validation-for="Date" class="text-danger small"></span>
         </div>
+
         <div class="col-sm-6">
-            <label asp-for="Time" class="form-label"></label>
-            <input asp-for="Time" type="time" asp-format="{0:HH:mm}" class="form-control" required />
+            <label class="form-label" for="timeText">Time</label>
+            <div class="input-group">
+                <span class="input-group-text"><i class="bi bi-clock"></i></span>
+                <input id="timeText" type="text" inputmode="numeric" class="form-control" placeholder="e.g. 2:30"
+                       maxlength="5" autocomplete="off" required value="@timeText" aria-label="Time (hours 1 to 12, minutes 00 to 59)" />
+                <select id="timeAmPm" class="form-select" style="flex:0 0 auto;width:5.5rem" aria-label="AM or PM">
+                    <option value="AM" selected="@(selAmPm == "AM")">AM</option>
+                    <option value="PM" selected="@(selAmPm == "PM")">PM</option>
+                </select>
+            </div>
+            <div class="form-text">Hours 1–12, minutes 00–59.</div>
+            @* The only time field that is posted: 24-hour "HH:mm", filled in by the script below *@
+            <input asp-for="Time" type="hidden" asp-format="{0:HH:mm}" />
             <span asp-validation-for="Time" class="text-danger small"></span>
         </div>
     </div>
@@ -59,13 +80,10 @@
 
 <script>
     (function () {
+      
       const physical = document.getElementById('st-physical');
       const wrap = document.getElementById('locationWrap');
       const loc = document.getElementById('Location');
-      const date = document.getElementById('Date');
-      const time = document.getElementById('Time');
-
-      // Location is only shown (and required) for Physical Meetup
       function syncType() {
         const on = physical.checked;
         wrap.classList.toggle('d-none', !on);
@@ -75,13 +93,68 @@
       document.querySelectorAll('input[name=SessionType]').forEach(r => r.addEventListener('change', syncType));
       syncType();
 
-      // If today is picked, the time cannot be earlier than now
-      function syncTime() {
-        const d = new Date(), pad = n => String(n).padStart(2, '0');
-        const today = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-        time.min = date.value === today ? `${pad(d.getHours())}:${pad(d.getMinutes())}` : '';
+      
+      const date = document.getElementById('Date');
+      const timeText = document.getElementById('timeText');
+      const ampm = document.getElementById('timeAmPm');
+      const hidden = document.getElementById('Time');
+      const pad = n => String(n).padStart(2, '0');
+      const TIME_RE = /^(0?[1-9]|1[0-2]):([0-5]\d)$/;   
+
+      const todayStr = () => { const n = new Date(); return `${n.getFullYear()}-${pad(n.getMonth() + 1)}-${pad(n.getDate())}`; };
+      const nowMinutes = () => { const n = new Date(); return n.getHours() * 60 + n.getMinutes(); };
+
+      
+      function clean(v) {
+        v = v.replace(/[^0-9:]/g, '');
+        const i = v.indexOf(':');
+        if (i >= 0) v = v.slice(0, i + 1) + v.slice(i + 1).replace(/:/g, '');
+        return v.slice(0, 5);
       }
-      date.addEventListener('change', syncTime);
-      syncTime();
+
+      
+      function normalize(v) {
+        v = v.trim();
+        if (/^\d{1,2}$/.test(v)) v += ':00';
+        else { const m = /^(\d{1,2})(\d{2})$/.exec(v); if (m) v = m[1] + ':' + m[2]; }
+        const m = TIME_RE.exec(v);
+        return m ? parseInt(m[1], 10) + ':' + m[2] : v;
+      }
+
+      
+      function combine() {
+        const m = TIME_RE.exec(timeText.value.trim());
+        if (!m) { hidden.value = ''; return null; }
+        let h = parseInt(m[1], 10) % 12;                 
+        if (ampm.value === 'PM') h += 12;                
+        hidden.value = pad(h) + ':' + m[2];
+        return h * 60 + parseInt(m[2], 10);
+      }
+
+      function validate() {
+        const mins = combine();
+        let msg = '';
+        if (timeText.value.trim() !== '') {
+          if (mins === null) msg = 'Enter a time like 2:30 (hours 1 to 12, minutes 00 to 59).';
+          else if (date.value === todayStr() && mins < nowMinutes()) msg = 'That time has already passed today.';
+        }
+        timeText.setCustomValidity(msg);   
+      }
+
+      
+      timeText.addEventListener('beforeinput', e => { if (e.data && /[^0-9:]/.test(e.data)) e.preventDefault(); });
+      
+      timeText.addEventListener('input', () => {
+        const c = clean(timeText.value);
+        if (c !== timeText.value) timeText.value = c;
+        validate();
+      });
+      timeText.addEventListener('blur', () => { timeText.value = normalize(timeText.value); validate(); });
+      ampm.addEventListener('change', validate);
+      date.addEventListener('change', validate);
+      validate();   
+
+      
+      timeText.form.addEventListener('submit', () => { timeText.value = normalize(timeText.value); validate(); }, true);
     })();
 </script>

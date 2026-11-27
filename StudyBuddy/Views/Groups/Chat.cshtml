@@ -10,7 +10,17 @@
     <small class="text-muted"><span id="dot" class="live-dot warn me-1"></span><span id="status">Connecting…</span></small>
 </div>
 <div class="card shadow-sm fade-in">
-    <div id="messages" class="card-body chat-box d-flex flex-column gap-2"></div>
+    <div id="messages" class="card-body chat-box d-flex flex-column gap-2">
+        @if (!Model.Messages.Any())
+        {
+            <div id="emptyChat" class="empty-chat">
+                <i class="bi bi-chat-heart d-block mb-2"></i>
+                <div class="fw-semibold">No messages yet</div>
+                <div class="small mb-3">Be the first to say hello to your study group.</div>
+                <button type="button" id="sayHi" class="btn btn-outline-primary btn-sm">Write a message</button>
+            </div>
+        }
+    </div>
     <div class="card-footer">
         <form id="chatForm" class="input-group">
             <input id="msgInput" class="form-control" maxlength="1000" autocomplete="off" placeholder="Type a message…" />
@@ -35,6 +45,9 @@
         }
 
         function addMessage(m, animate) {
+          const empty = document.getElementById('emptyChat');   // first message removes the empty state
+          if (empty) empty.remove();
+
           const mine = m.userId === myId;
           const wrap = document.createElement('div');
           wrap.className = 'd-flex ' + (mine ? 'justify-content-end' : 'justify-content-start') + (animate ? ' fade-in' : '');
@@ -53,6 +66,9 @@
           box.scrollTop = box.scrollHeight;
         }
         initial.forEach(m => addMessage(m, false));
+
+        const sayHi = document.getElementById('sayHi');
+        if (sayHi) sayHi.addEventListener('click', () => input.focus());
 
         const conn = new signalR.HubConnectionBuilder().withUrl('/chathub').withAutomaticReconnect().build();
         conn.on('ReceiveMessage', m => addMessage(m, true));

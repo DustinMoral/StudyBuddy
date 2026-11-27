@@ -33,7 +33,12 @@
                         <a asp-action="Chat" asp-route-id="@Model.Id" class="btn btn-primary"><span class="live-dot light me-2"></span>Open chat</a>
                         @if (!isOwner)
                         {
-                            <form asp-action="Leave" asp-route-id="@Model.Id" method="post" onsubmit="return confirm('Leave this group?')"><button class="btn btn-outline-danger">Leave group</button></form>
+                            <form asp-action="Leave" asp-route-id="@Model.Id" method="post"
+                                  data-confirm="You will lose access to this group's chat. You can join again later."
+                                  data-confirm-title="Leave @Model.Subject?"
+                                  data-confirm-button="Leave group">
+                                <button class="btn btn-outline-danger">Leave group</button>
+                            </form>
                         }
                     }
                     @if (isOwner)
@@ -49,6 +54,18 @@
         <div class="card shadow-sm">
             <div class="card-header fw-semibold">Members (@Model.Members.Count)</div>
             <ul class="list-group list-group-flush">
+                @if (!Model.Members.Any())
+                {
+                    <li class="list-group-item text-center py-4">
+                        <i class="bi bi-people display-6 d-block mb-2" style="color:var(--sb-khaki)"></i>
+                        <div class="fw-semibold">No members yet</div>
+                        <div class="small text-muted mb-2">Be the first to join this group.</div>
+                        @if (!isMember)
+                        {
+                            <form asp-action="Join" asp-route-id="@Model.Id" method="post"><button class="btn btn-success btn-sm">Join group</button></form>
+                        }
+                    </li>
+                }
                 @foreach (var m in Model.Members.OrderBy(m => m.JoinedAt))
                 {
                     <li class="list-group-item d-flex justify-content-between"><span><i class="bi bi-person"></i> @m.User.Name</span>@if (m.UserId == Model.CreatorId) {

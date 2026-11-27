@@ -1,0 +1,137 @@
+﻿/* Usability additions: empty states, filter bar, profile menu, profile page, confirm modal */
+
+/* Navbar must sit above page content so the profile dropdown is not covered */
+.sb-nav {
+    z-index: 1030;
+}
+
+/* ---------- Empty states ---------- */
+.empty-state {
+    border: 2px dashed var(--sb-sand-deep);
+    background: rgba(255, 253, 247, .92);
+}
+
+.empty-icon {
+    width: 4.5rem;
+    height: 4.5rem;
+    margin: 0 auto 1rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    background: var(--sb-sand);
+    color: var(--sb-espresso-2);
+    font-size: 2rem;
+}
+
+.empty-chat {
+    margin: auto;
+    text-align: center;
+    color: var(--sb-bark);
+}
+
+    .empty-chat i {
+        font-size: 2.4rem;
+        color: var(--sb-khaki);
+    }
+
+/* ---------- Search / filter bar ---------- */
+.filter-bar {
+    background: var(--sb-paper);
+    border: 1px solid var(--sb-sand-deep);
+    border-radius: .75rem;
+    padding: .75rem;
+}
+
+.input-group-text {
+    background: var(--sb-sand);
+    color: var(--sb-espresso-2);
+    border-color: #cdb98f;
+}
+
+.form-select {
+    background-color: var(--sb-paper);
+    color: var(--sb-espresso);
+    border-color: #cdb98f;
+}
+
+    .form-select:focus {
+        background-color: #fff;
+        border-color: #8a6f50;
+        box-shadow: 0 0 0 .2rem rgba(191, 167, 111, .4);
+    }
+
+/* ---------- Profile dropdown in the navbar ---------- */
+.sb-dropdown {
+    --bs-dropdown-bg: var(--sb-paper);
+    --bs-dropdown-border-color: var(--sb-sand-deep);
+    --bs-dropdown-link-color: var(--sb-espresso);
+    --bs-dropdown-link-hover-color: var(--sb-espresso);
+    --bs-dropdown-link-hover-bg: var(--sb-sand);
+    --bs-dropdown-link-active-bg: var(--sb-espresso);
+    --bs-dropdown-divider-bg: #e6d8b6;
+    box-shadow: 0 .5rem 1rem rgba(59, 42, 32, .18);
+}
+
+    .sb-dropdown .dropdown-item i {
+        width: 1.4rem;
+        display: inline-block;
+        color: var(--sb-bark);
+    }
+
+    .sb-dropdown form {
+        margin: 0;
+    }
+
+/* ---------- Profile page ---------- */
+.avatar {
+    width: 5rem;
+    height: 5rem;
+    border-radius: 50%;
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--sb-espresso);
+    color: #fbf0d5;
+    border: 3px solid var(--sb-khaki);
+    font-family: Georgia, "Palatino Linotype", serif;
+    font-size: 2rem;
+}
+
+.stat {
+    background: var(--sb-sand);
+    border: 1px solid #dcc9a0;
+    border-radius: .6rem;
+    padding: .75rem;
+    text-align: center;
+}
+
+    .stat .n {
+        font-family: Georgia, serif;
+        font-size: 1.7rem;
+        line-height: 1.1;
+        color: var(--sb-espresso);
+    }
+
+    .stat .l {
+        font-size: .8rem;
+        color: var(--sb-bark);
+    }
+
+.bio-text {
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+
+/* ---------- Confirm modal ---------- */
+.modal-content {
+    background: var(--sb-paper);
+    border: 1px solid var(--sb-sand-deep);
+    color: var(--sb-espresso);
+    border-radius: .75rem;
+}
+
+.modal-header, .modal-footer {
+    border-color: #e6d8b6;
+}

@@ -1,0 +1,44 @@
+﻿@model User
+@{
+    ViewData["Title"] = "My Profile";
+    var back = Url.Action("Index", "Groups");
+    int joined = ViewBag.Joined;
+    int created = ViewBag.Created;
+    var initial = Model.Name.Length > 0 ? char.ToUpperInvariant(Model.Name[0]).ToString() : "?";
+}
+<div class="row justify-content-center">
+    <div class="col-lg-7 fade-in">
+        <div class="page-nav"><partial name="_BackButton" model="back" /></div>
+        <div class="card shadow-sm">
+            <div class="card-body p-4">
+                <div class="d-flex align-items-center gap-3 mb-4">
+                    <div class="avatar">@initial</div>
+                    <div class="min-w-0">
+                        <h3 class="mb-0 text-break">@Model.Name</h3>
+                        <div class="text-muted text-break"><i class="bi bi-envelope"></i> @Model.Email</div>
+                    </div>
+                </div>
+
+                <h6 class="mb-2">About me</h6>
+                @if (string.IsNullOrWhiteSpace(Model.Bio))
+                {
+                    <p class="text-muted">You haven't added a bio yet. <a asp-action="EditProfile">Add one</a> so group members know who you are.</p>
+                }
+                else
+                {
+                    <p class="bio-text">@Model.Bio</p>
+                }
+
+                <div class="row g-3 my-3">
+                    <div class="col-6"><div class="stat"><div class="n">@joined</div><div class="l">Groups joined</div></div></div>
+                    <div class="col-6"><div class="stat"><div class="n">@created</div><div class="l">Groups created</div></div></div>
+                </div>
+
+                <div class="d-flex flex-wrap gap-2">
+                    <a asp-action="EditProfile" class="btn btn-primary"><i class="bi bi-pencil-square"></i> Edit profile</a>
+                    <a asp-action="ChangePassword" class="btn btn-outline-secondary"><i class="bi bi-key"></i> Change password</a>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>

@@ -1,16 +1,78 @@
 ﻿@model List<StudyGroup>
 @{
     ViewData["Title"] = "All Groups";
+    var subjects = (ViewBag.Subjects as List<string>) ?? new List<string>();
+    string q = ViewBag.Q;
+    string subject = ViewBag.Subject;
+    int total = ViewBag.Total;
+    bool filtered = !string.IsNullOrEmpty(q) || !string.IsNullOrEmpty(subject);
+
+    var empty = total == 0
+      ? new EmptyStateVm
+      {
+          Icon = "bi-journal-plus",
+          Title = "No study groups yet",
+          Text = "Be the first to start one. Pick a subject, set a time and invite classmates.",
+          ActionText = "Create the first group",
+          ActionUrl = Url.Action("Create", "Groups")
+      }
+      : new EmptyStateVm
+      {
+          Icon = "bi-search",
+          Title = "No groups match your search",
+          Text = "Try a different keyword or choose another subject.",
+          ActionText = "Clear filters",
+          ActionUrl = Url.Action("Index", "Groups"),
+          SecondaryText = "Create a group",
+          SecondaryUrl = Url.Action("Create", "Groups")
+      };
 }
-<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 fade-in">
     <h2 class="mb-0">All Study Groups</h2>
-    <form method="get" class="d-flex gap-2"><input name="q" value="@ViewBag.Q" class="form-control" placeholder="Search subject or topic" /><button class="btn btn-outline-primary">Search</button></form>
+    <a asp-action="Create" class="btn btn-primary"><i class="bi bi-plus-lg"></i> New group</a>
 </div>
+
+@if (total > 0)
+{
+    <form method="get" asp-action="Index" class="filter-bar mb-3 fade-in" role="search">
+        <div class="row g-2 align-items-center">
+            <div class="col-md-5">
+                <label for="q" class="visually-hidden">Search groups</label>
+                <div class="input-group">
+                    <span class="input-group-text"><i class="bi bi-search"></i></span>
+                    <input id="q" name="q" value="@q" maxlength="100" class="form-control" placeholder="Search subject, topic or location" />
+                </div>
+            </div>
+            <div class="col-md-4">
+                <label for="subject" class="visually-hidden">Filter by subject</label>
+                <select id="subject" name="subject" class="form-select" onchange="this.form.submit()">
+                    <option value="">All subjects</option>
+                    @foreach (var s in subjects)
+                    {
+                        <option value="@s" selected="@(s == subject)">@s</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-3 d-flex gap-2">
+                <button class="btn btn-primary flex-fill"><i class="bi bi-search"></i> Search</button>
+                <a asp-action="Index" class="btn btn-outline-secondary">Clear</a>
+            </div>
+        </div>
+    </form>
+    @if (filtered)
+    {
+        <p class="small text-muted mb-3">Showing @Model.Count of @total group(s)</p>
+    }
+}
+
 @if (!Model.Any())
 {
-    <div class="alert alert-info">No study groups found. <a asp-action="Create">Create the first one.</a></div>
+    <partial name="_EmptyState" model="empty" />
 }
-<div class="row g-3">@foreach (var g in Model) {
-<partial name="_Card" model="g" />
+else
+{
+    <div class="row g-3">@foreach (var g in Model) {
+    <partial name="_Card" model="g" />
 }
 </div>
+}

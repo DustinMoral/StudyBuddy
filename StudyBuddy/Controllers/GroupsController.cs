@@ -25,15 +25,28 @@ public class GroupsController(AppDbContext db) : Controller
         g.Description = f.Description;
     }
 
-    public async Task<IActionResult> Index(string? q)
+    // Search (keyword) + subject filter. LIKE is case-insensitive in SQLite; %, _ and \ typed by the user are escaped.
+    public async Task<IActionResult> Index(string? q, string? subject)
     {
+        q = q?.Trim();
+        subject = subject?.Trim();
+
         var query = Query();
-        if (!string.IsNullOrWhiteSpace(q))
+        if (!string.IsNullOrEmpty(q))
         {
-            q = q.Trim();
-            query = query.Where(g => g.Subject.Contains(q) || g.Topic.Contains(q) || (g.Location != null && g.Location.Contains(q)));
+            var pattern = "%" + q.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
+            query = query.Where(g =>
+                EF.Functions.Like(g.Subject, pattern, "\\") ||
+                EF.Functions.Like(g.Topic, pattern, "\\") ||
+                (g.Location != null && EF.Functions.Like(g.Location, pattern, "\\")));
         }
-        await LoadMyIds(); ViewBag.Q = q;
+        if (!string.IsNullOrEmpty(subject)) query = query.Where(g => g.Subject == subject);
+
+        await LoadMyIds();
+        ViewBag.Q = q ?? "";
+        ViewBag.Subject = subject ?? "";
+        ViewBag.Subjects = await db.Groups.Select(g => g.Subject).Distinct().OrderBy(s => s).ToListAsync();
+        ViewBag.Total = await db.Groups.CountAsync();
         return View(await query.OrderByDescending(g => g.Id).ToListAsync());
     }
 

@@ -9,6 +9,7 @@ public class User
     public int Id { get; set; }
     [MaxLength(100)] public string Name { get; set; } = "";
     [MaxLength(200)] public string Email { get; set; } = "";
+    [MaxLength(300)] public string Bio { get; set; } = "";
     public string PasswordHash { get; set; } = "";
 }
 
