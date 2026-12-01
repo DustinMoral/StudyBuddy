@@ -1,0 +1,99 @@
+﻿/* Admin dashboard + approval badges */
+
+/* ---------- Stat cards ---------- */
+.stat-card {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    padding: 1.1rem 1.25rem;
+    background: var(--sb-paper);
+    border: 1px solid var(--sb-sand-deep);
+    border-left: 4px solid var(--sb-khaki);
+    border-radius: .75rem;
+    box-shadow: 0 1px 2px rgba(59, 42, 32, .08), 0 3px 8px rgba(59, 42, 32, .06);
+    height: 100%;
+}
+
+    .stat-card .ico {
+        width: 3rem;
+        height: 3rem;
+        flex: 0 0 auto;
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: var(--sb-sand);
+        color: var(--sb-espresso-2);
+        font-size: 1.4rem;
+    }
+
+    .stat-card .num {
+        font-family: Georgia, "Palatino Linotype", serif;
+        font-size: 2rem;
+        line-height: 1;
+        color: var(--sb-espresso);
+    }
+
+    .stat-card .lbl {
+        color: var(--sb-bark);
+        font-size: .85rem;
+        margin-top: .25rem;
+    }
+
+    .stat-card.attn {
+        border-left-color: var(--sb-amber);
+    }
+
+        .stat-card.attn .ico {
+            background: #f4e3b5;
+            color: #5a3d0a;
+        }
+
+/* ---------- Tables ---------- */
+.sb-table {
+    --bs-table-bg: transparent;
+    --bs-table-color: var(--sb-espresso);
+    --bs-table-border-color: #e6d8b6;
+    --bs-table-hover-bg: #f6eedb;
+    --bs-table-hover-color: var(--sb-espresso);
+    margin-bottom: 0;
+}
+
+    .sb-table thead th {
+        background: #f6eedb;
+        color: var(--sb-espresso-2);
+        font-weight: 600;
+        border-bottom: 2px solid var(--sb-khaki);
+        white-space: nowrap;
+    }
+
+    .sb-table td, .sb-table th {
+        vertical-align: middle;
+    }
+
+    .sb-table .actions {
+        white-space: nowrap;
+    }
+
+        .sb-table .actions form {
+            display: inline;
+        }
+
+/* ---------- Approval / role badges ---------- */
+.badge-approved {
+    background: #e1e8c4;
+    color: #34401a;
+    border: 1px solid #c5d391;
+}
+
+.badge-rejected {
+    background: #f1d3cd;
+    color: #6e2218;
+    border: 1px solid #e0aaa0;
+}
+
+/* Admin link badge sits on the dark navbar */
+.sb-nav .nav-link .badge {
+    font-size: .7rem;
+    vertical-align: text-top;
+}

@@ -21,6 +21,7 @@ namespace StudyBuddy.Migrations
                     Username = table.Column<string>(type: "TEXT", maxLength: 12, nullable: false, collation: "NOCASE"),
                     Email = table.Column<string>(type: "TEXT", maxLength: 200, nullable: false),
                     Bio = table.Column<string>(type: "TEXT", maxLength: 300, nullable: false),
+                    Role = table.Column<string>(type: "TEXT", maxLength: 10, nullable: false, defaultValue: "User"),
                     PasswordHash = table.Column<string>(type: "TEXT", nullable: false)
                 },
                 constraints: table =>
@@ -41,6 +42,7 @@ namespace StudyBuddy.Migrations
                     Time = table.Column<TimeOnly>(type: "TEXT", nullable: false),
                     Location = table.Column<string>(type: "TEXT", maxLength: 200, nullable: true),
                     Description = table.Column<string>(type: "TEXT", maxLength: 1000, nullable: false),
+                    ApprovalStatus = table.Column<string>(type: "TEXT", maxLength: 20, nullable: false, defaultValue: "Approved"),
                     CreatorId = table.Column<int>(type: "INTEGER", nullable: false)
                 },
                 constraints: table =>
@@ -62,6 +64,7 @@ namespace StudyBuddy.Migrations
                         .Annotation("Sqlite:Autoincrement", true),
                     GroupId = table.Column<int>(type: "INTEGER", nullable: false),
                     UserId = table.Column<int>(type: "INTEGER", nullable: false),
+                    Status = table.Column<string>(type: "TEXT", maxLength: 20, nullable: false, defaultValue: "Approved"),
                     JoinedAt = table.Column<DateTime>(type: "TEXT", nullable: false)
                 },
                 constraints: table =>

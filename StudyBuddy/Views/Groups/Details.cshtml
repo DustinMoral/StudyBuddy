@@ -1,79 +1,197 @@
 ﻿@model StudyGroup
 @{
-    ViewData["Title"] = Model.Subject;
-    bool isMember = ViewBag.IsMember; bool isOwner = ViewBag.IsOwner;
-    bool physical = Model.SessionType == SessionKind.Physical;
-    var back = Url.Action("Index", "Groups");
+  ViewData["Title"] = Model.Subject;
+  bool isMember = ViewBag.IsMember; bool isOwner = ViewBag.IsOwner; bool isAdmin = ViewBag.IsAdmin;
+  string myStatus = ViewBag.MyStatus;      // Approved | Pending | Rejected | None
+  bool physical = Model.SessionType == SessionKind.Physical;
+  bool live = Model.ApprovalStatus == GroupApproval.Approved;
+  var back = isOwner && !live ? Url.Action("My", "Groups") : Url.Action("Index", "Groups");
+
+  var approved = Model.Members.Where(m => m.Status == MembershipStatus.Approved).OrderBy(m => m.JoinedAt).ToList();
+  // Join requests are only ever read for the creator, and only exist on approved (public) groups
+  var pending = isOwner && live
+    ? Model.Members.Where(m => m.Status == MembershipStatus.Pending).OrderBy(m => m.JoinedAt).ToList()
+    : new List<GroupMember>();
 }
 <div class="page-nav fade-in"><partial name="_BackButton" model="back" /></div>
+
+@if (!live)
+{
+  <div class="notice-bar mb-3 d-flex flex-wrap align-items-center gap-3 fade-in">
+    <i class="bi @(Model.ApprovalStatus == GroupApproval.Pending ? "bi-hourglass-split" : "bi-x-circle")"></i>
+    <div class="flex-grow-1">
+      @if (Model.ApprovalStatus == GroupApproval.Pending)
+      {
+        @if (isOwner)
+        {
+          <strong>Awaiting Admin approval.</strong> <span>This group isn't public yet. Chat and join requests open once an Admin approves it.</span>
+        }
+        else
+        {
+          <strong>Pending review.</strong> <span>Created by @Model.Creator.Name and not public until approved.</span>
+        }
+      }
+      else
+      {
+        <strong>Rejected by an Admin.</strong>
+        <span>This group isn't public.@(isOwner ? " Edit it to make changes. Saving sends it back for approval." : "")</span>
+      }
+    </div>
+    @if (isAdmin && Model.ApprovalStatus == GroupApproval.Pending)
+    {
+      <div class="d-flex gap-2">
+        <form asp-controller="Admin" asp-action="ApproveGroup" asp-route-id="@Model.Id" method="post">
+          <button class="btn btn-success btn-sm"><i class="bi bi-check-lg"></i> Approve</button>
+        </form>
+        <form asp-controller="Admin" asp-action="RejectGroup" asp-route-id="@Model.Id" method="post"
+              data-confirm="The group won't be public. @Model.Creator.Name can edit it and submit it again."
+              data-confirm-title="Reject this group?"
+              data-confirm-button="Reject">
+          <button class="btn btn-outline-danger btn-sm"><i class="bi bi-x-lg"></i> Reject</button>
+        </form>
+      </div>
+    }
+  </div>
+}
+
 <div class="row g-4">
-    <div class="col-lg-8 fade-in">
-        <div class="card shadow-sm">
-            <div class="card-body p-4">
-                <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-2">
-                    <div><h2 class="mb-0">@Model.Subject</h2><h5 class="text-muted">@Model.Topic</h5></div>
-                    <span class="badge fs-6 @(physical ? "badge-physical" : "badge-online")">
-                        <i class="bi @(physical ? "bi-geo-alt" : "bi-camera-video")"></i> @Model.SessionLabel
-                    </span>
-                </div>
-                <p class="mb-1"><i class="bi bi-calendar-event"></i> <strong>When:</strong> @Model.When</p>
-                @if (physical)
-                {
-                    <p class="mb-1"><i class="bi bi-geo-alt"></i> <strong>Location:</strong> @Model.Location</p>
-                }
-                <p class="mb-3"><i class="bi bi-person-badge"></i> <strong>Created by:</strong> @Model.Creator.Name</p>
-                <p style="white-space:pre-line">@Model.Description</p>
-                <div class="d-flex flex-wrap gap-2 mt-3">
-                    @if (!isMember)
-                    {
-                        <form asp-action="Join" asp-route-id="@Model.Id" method="post"><button class="btn btn-success">Join group</button></form>
-                    }
-                    else
-                    {
-                        <a asp-action="Chat" asp-route-id="@Model.Id" class="btn btn-primary"><span class="live-dot light me-2"></span>Open chat</a>
-                        @if (!isOwner)
-                        {
-                            <form asp-action="Leave" asp-route-id="@Model.Id" method="post"
-                                  data-confirm="You will lose access to this group's chat. You can join again later."
-                                  data-confirm-title="Leave @Model.Subject?"
-                                  data-confirm-button="Leave group">
-                                <button class="btn btn-outline-danger">Leave group</button>
-                            </form>
-                        }
-                    }
-                    @if (isOwner)
-                    {
-                        <a asp-action="Edit" asp-route-id="@Model.Id" class="btn btn-outline-secondary">Edit</a>
-                        <a asp-action="Delete" asp-route-id="@Model.Id" class="btn btn-outline-danger">Delete</a>
-                    }
-                </div>
-            </div>
+  <div class="col-lg-8 fade-in">
+    <div class="card shadow-sm"><div class="card-body p-4">
+      <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-2">
+        <div><h2 class="mb-0">@Model.Subject</h2><h5 class="text-muted">@Model.Topic</h5></div>
+        <span class="badge fs-6 @(physical ? "badge-physical" : "badge-online")">
+          <i class="bi @(physical ? "bi-geo-alt" : "bi-camera-video")"></i> @Model.SessionLabel
+        </span>
+      </div>
+      <p class="mb-1"><i class="bi bi-calendar-event"></i> <strong>When:</strong> @Model.When</p>
+      @if (physical) { <p class="mb-1"><i class="bi bi-geo-alt"></i> <strong>Location:</strong> @Model.Location</p> }
+      <p class="mb-3"><i class="bi bi-person-badge"></i> <strong>Created by:</strong> @Model.Creator.Name</p>
+      <p style="white-space:pre-line">@Model.Description</p>
+
+      <div class="d-flex flex-wrap align-items-center gap-2 mt-3">
+        @if (!live)
+        {
+          @if (isOwner)
+          {
+            <a asp-action="Edit" asp-route-id="@Model.Id" class="btn btn-outline-secondary">Edit</a>
+            <a asp-action="Delete" asp-route-id="@Model.Id" class="btn btn-outline-danger">Delete</a>
+          }
+        }
+        else if (isOwner)
+        {
+          <a asp-action="Chat" asp-route-id="@Model.Id" class="btn btn-primary"><span class="live-dot light me-2"></span>Open chat</a>
+          <a asp-action="Edit" asp-route-id="@Model.Id" class="btn btn-outline-secondary">Edit</a>
+          <a asp-action="Delete" asp-route-id="@Model.Id" class="btn btn-outline-danger">Delete</a>
+        }
+        else if (myStatus == "Approved")
+        {
+          <a asp-action="Chat" asp-route-id="@Model.Id" class="btn btn-primary"><span class="live-dot light me-2"></span>Open chat</a>
+          <form asp-action="Leave" asp-route-id="@Model.Id" method="post"
+                data-confirm="You will lose access to this group's chat. You can request to join again later."
+                data-confirm-title="Leave @Model.Subject?"
+                data-confirm-button="Leave group">
+            <button class="btn btn-outline-danger">Leave group</button>
+          </form>
+        }
+        else if (myStatus == "Pending")
+        {
+          <span class="badge badge-pending fs-6 py-2 px-3" aria-disabled="true"><span class="live-dot warn me-2"></span>Pending Approval</span>
+          <form asp-action="CancelRequest" asp-route-id="@Model.Id" method="post"
+                data-confirm="Your request to join this group will be withdrawn. You can send a new one later."
+                data-confirm-title="Cancel your request?"
+                data-confirm-button="Cancel request">
+            <button class="btn btn-outline-secondary btn-sm">Cancel request</button>
+          </form>
+        }
+        else
+        {
+          @if (myStatus == "Rejected")
+          {
+            <div class="w-100 small text-muted"><i class="bi bi-info-circle"></i> Your previous request was declined. You can send a new one.</div>
+          }
+          <form asp-action="RequestJoin" asp-route-id="@Model.Id" method="post">
+            <button class="btn btn-success"><i class="bi bi-person-plus"></i> Request to Join</button>
+          </form>
+        }
+      </div>
+    </div></div>
+
+    @if (live && !isMember)
+    {
+      <div class="card shadow-sm mt-4 fade-in"><div class="card-body text-center py-4">
+        <i class="bi bi-lock display-6 d-block mb-2" style="color:var(--sb-khaki)"></i>
+        <div class="fw-semibold">Group chat is for approved members</div>
+        <div class="small text-muted">
+          @(myStatus == "Pending"
+              ? "You'll get access as soon as the group creator approves your request."
+              : "Send a request to join. The group creator will review it.")
         </div>
-    </div>
-    <div class="col-lg-4 fade-in">
-        <div class="card shadow-sm">
-            <div class="card-header fw-semibold">Members (@Model.Members.Count)</div>
-            <ul class="list-group list-group-flush">
-                @if (!Model.Members.Any())
-                {
-                    <li class="list-group-item text-center py-4">
-                        <i class="bi bi-people display-6 d-block mb-2" style="color:var(--sb-khaki)"></i>
-                        <div class="fw-semibold">No members yet</div>
-                        <div class="small text-muted mb-2">Be the first to join this group.</div>
-                        @if (!isMember)
-                        {
-                            <form asp-action="Join" asp-route-id="@Model.Id" method="post"><button class="btn btn-success btn-sm">Join group</button></form>
-                        }
-                    </li>
-                }
-                @foreach (var m in Model.Members.OrderBy(m => m.JoinedAt))
-                {
-                    <li class="list-group-item d-flex justify-content-between"><span><i class="bi bi-person"></i> @m.User.Name</span>@if (m.UserId == Model.CreatorId) {
-                    <span class="badge badge-creator">Creator</span>
-                }
-</li>
-                                }
-            </ul>
+      </div></div>
+    }
+
+    @if (isOwner && live)
+    {
+      <div class="card shadow-sm mt-4 pending-card fade-in">
+        <div class="card-header d-flex justify-content-between align-items-center">
+          <span class="fw-semibold"><i class="bi bi-hourglass-split"></i> Pending Join Requests</span>
+          <span class="badge badge-pending">@pending.Count</span>
         </div>
-    </div>
+        @if (!pending.Any())
+        {
+          <div class="card-body text-center text-muted py-4">
+            <i class="bi bi-inbox display-6 d-block mb-2" style="color:var(--sb-khaki)"></i>
+            No pending requests right now. New requests will show up here.
+          </div>
+        }
+        else
+        {
+          <ul class="list-group list-group-flush">
+            @foreach (var r in pending)
+            {
+              var initial = r.User.Name.Length > 0 ? char.ToUpperInvariant(r.User.Name[0]).ToString() : "?";
+              <li class="list-group-item request-row d-flex flex-wrap align-items-center gap-3 py-3">
+                <div class="req-avatar" aria-hidden="true">@initial</div>
+                <div class="flex-grow-1" style="min-width:10rem">
+                  <div class="fw-semibold text-break">@r.User.Name</div>
+                  <div class="small text-muted">
+                    @("@" + r.User.Username) &middot; requested
+                    <time data-utc="@DateTime.SpecifyKind(r.JoinedAt, DateTimeKind.Utc).ToString("o")">@r.JoinedAt.ToString("MMM d, yyyy h:mm tt") UTC</time>
+                  </div>
+                </div>
+                <div class="d-flex gap-2">
+                  <form asp-action="Approve" asp-route-id="@Model.Id" asp-route-requestId="@r.Id" method="post">
+                    <button class="btn btn-success btn-sm"><i class="bi bi-check-lg"></i> Approve</button>
+                  </form>
+                  <form asp-action="Decline" asp-route-id="@Model.Id" asp-route-requestId="@r.Id" method="post"
+                        data-confirm="@r.User.Name won't be added to the group. They can send a new request later."
+                        data-confirm-title="Decline this request?"
+                        data-confirm-button="Decline">
+                    <button class="btn btn-outline-danger btn-sm"><i class="bi bi-x-lg"></i> Decline</button>
+                  </form>
+                </div>
+              </li>
+            }
+          </ul>
+        }
+      </div>
+    }
+  </div>
+
+  <div class="col-lg-4 fade-in"><div class="card shadow-sm"><div class="card-header fw-semibold">Members (@approved.Count)</div>
+    <ul class="list-group list-group-flush">
+      @foreach (var m in approved)
+      {
+        <li class="list-group-item d-flex justify-content-between"><span><i class="bi bi-person"></i> @m.User.Name</span>@if (m.UserId == Model.CreatorId) { <span class="badge badge-creator">Creator</span> }</li>
+      }
+    </ul></div></div>
 </div>
+
+@section Scripts {
+<script>
+  // Show request times in the viewer's local time
+  document.querySelectorAll('time[data-utc]').forEach(function (t) {
+    var d = new Date(t.dataset.utc);
+    if (!isNaN(d)) t.textContent = d.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+  });
+</script>
+}

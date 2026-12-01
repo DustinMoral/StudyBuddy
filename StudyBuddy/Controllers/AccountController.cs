@@ -32,7 +32,8 @@ public class AccountController(AppDbContext db, IPasswordHasher<User> hasher) : 
             ModelState.AddModelError(nameof(vm.Email), "This email is already registered.");
         if (!ModelState.IsValid) return View(vm);
 
-        var user = new User { Name = vm.Name, Username = username, Email = email };
+        // Everyone who registers is a regular student. Admins can only be created directly in the database.
+        var user = new User { Name = vm.Name, Username = username, Email = email, Role = Roles.User };
         user.PasswordHash = hasher.HashPassword(user, vm.Password);
         db.Users.Add(user);
         try { await db.SaveChangesAsync(); }
@@ -63,7 +64,9 @@ public class AccountController(AppDbContext db, IPasswordHasher<User> hasher) : 
             return View(vm);
         }
         await SignInUser(user);
-        return Url.IsLocalUrl(returnUrl) ? Redirect(returnUrl!) : RedirectToAction("Index", "Groups");
+
+        if (Url.IsLocalUrl(returnUrl)) return Redirect(returnUrl!);
+        return user.Role == Roles.Admin ? RedirectToAction("Index", "Admin") : RedirectToAction("Index", "Groups");
     }
 
     [HttpPost, ValidateAntiForgeryToken]
@@ -79,7 +82,7 @@ public class AccountController(AppDbContext db, IPasswordHasher<User> hasher) : 
     {
         var u = await CurrentUser();
         if (u == null) return await ForceLogout();
-        ViewBag.Joined = await db.Members.CountAsync(m => m.UserId == u.Id);
+        ViewBag.Joined = await db.Members.CountAsync(m => m.UserId == u.Id && m.Status == MembershipStatus.Approved);
         ViewBag.Created = await db.Groups.CountAsync(g => g.CreatorId == u.Id);
         return View(u);
     }
@@ -150,7 +153,8 @@ public class AccountController(AppDbContext db, IPasswordHasher<User> hasher) : 
         {
             new Claim(ClaimTypes.NameIdentifier, u.Id.ToString()),
             new Claim(ClaimTypes.Name, u.Name),
-            new Claim(ClaimTypes.Email, u.Email)
+            new Claim(ClaimTypes.Email, u.Email),
+            new Claim(ClaimTypes.Role, u.Role)          // "User" or "Admin": drives [Authorize(Roles = "Admin")]
         }, CookieAuthenticationDefaults.AuthenticationScheme);
         return HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(id),
             new AuthenticationProperties { IsPersistent = true });

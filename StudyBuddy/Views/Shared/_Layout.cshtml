@@ -1,7 +1,18 @@
-﻿@{
+﻿@using Microsoft.EntityFrameworkCore
+@inject StudyBuddy.Data.AppDbContext Db
+@{
     var ctrl = ViewContext.RouteData.Values["controller"]?.ToString();
     var act = ViewContext.RouteData.Values["action"]?.ToString();
     string Act(string a) => ctrl == "Groups" && act == a ? "active" : "";
+
+    // Admins see a link to the dashboard with the number of groups waiting for approval
+    bool isAdmin = User.IsInRole(Roles.Admin);
+    int pendingGroups = 0;
+    if (isAdmin)
+    {
+        try { pendingGroups = await Db.Groups.CountAsync(g => g.ApprovalStatus == GroupApproval.Pending); }
+        catch { /* never let the badge break a page */ }
+    }
 }
 <!DOCTYPE html>
 <html lang="en">
@@ -13,10 +24,12 @@
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet" />
     <link href="~/css/site.css" rel="stylesheet" asp-append-version="true" />
     <link href="~/css/usability.css" rel="stylesheet" asp-append-version="true" />
+    <link href="~/css/requests.css" rel="stylesheet" asp-append-version="true" />
+    <link href="~/css/admin.css" rel="stylesheet" asp-append-version="true" />
 </head>
 <body class="sb-body">
 
-    
+    <!-- Decorative floating study items: behind everything, never clickable -->
     <div class="sb-float" aria-hidden="true">
         <i class="bi bi-book"></i>
         <i class="bi bi-pencil"></i>
@@ -41,6 +54,18 @@
                         <li class="nav-item"><a class="nav-link @Act("Index")" asp-controller="Groups" asp-action="Index">All Groups</a></li>
                         <li class="nav-item"><a class="nav-link @Act("My")" asp-controller="Groups" asp-action="My">My Groups</a></li>
                         <li class="nav-item"><a class="nav-link @Act("Create")" asp-controller="Groups" asp-action="Create">Create Group</a></li>
+                        @if (isAdmin)
+                        {
+                            <li class="nav-item">
+                                <a class="nav-link @(ctrl == "Admin" ? "active" : "")" asp-controller="Admin" asp-action="Index">
+                                    <i class="bi bi-shield-lock"></i> Admin
+                                    @if (pendingGroups > 0)
+                                    {
+                                        <span class="badge badge-pending ms-1" title="Groups waiting for approval">@pendingGroups</span>
+                                    }
+                                </a>
+                            </li>
+                        }
                     </ul>
                     <div class="dropdown">
                         <button class="btn btn-outline-light btn-sm dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">
@@ -82,7 +107,7 @@
         @RenderBody()
     </main>
 
-    
+    <!-- Reusable confirmation dialog: any <form data-confirm="..."> opens it before submitting -->
     <div class="modal fade" id="confirmModal" tabindex="-1" aria-labelledby="confirmTitle" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered">
             <div class="modal-content">
@@ -105,14 +130,14 @@
           const pad = n => String(n).padStart(2, '0'), d = new Date();
           const today = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 
-          
+          // No past dates (client's local date; the server re-validates)
           document.querySelectorAll('input[data-min-today]').forEach(i => i.min = today);
 
-          
+          // No spaces at all (typing and pasting)
           document.querySelectorAll('input[data-nospace]').forEach(i =>
             i.addEventListener('input', () => { const v = i.value.replace(/\s/g, ''); if (v !== i.value) i.value = v; }));
 
-          
+          // Trim on blur + reject whitespace-only
           document.querySelectorAll('[data-trim]').forEach(el => {
             const check = () => el.setCustomValidity(el.value.length && !el.value.trim() ? 'This field cannot be blank or spaces only.' : '');
             el.addEventListener('input', check);
@@ -120,7 +145,8 @@
             check();
           });
 
-          
+          // Back button: href is always the logical parent. If the previous page in history
+          // IS that parent, use history.back() so scroll position and search are kept.
           const norm = p => p.replace(/\/+$/, '').toLowerCase();
           document.querySelectorAll('a[data-back]').forEach(a => a.addEventListener('click', e => {
             try {
@@ -129,7 +155,7 @@
             } catch (_) { /* no referrer: follow the normal link */ }
           }));
 
-          
+          // Confirmation modal for delete / leave / decline / reject (falls back to window.confirm if Bootstrap JS is unavailable)
           const modalEl = document.getElementById('confirmModal');
           const okBtn = document.getElementById('confirmOk');
           const modal = (typeof bootstrap !== 'undefined') ? new bootstrap.Modal(modalEl) : null;

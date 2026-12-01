@@ -4,6 +4,20 @@ namespace StudyBuddy.Models;
 
 public enum SessionKind { Online = 0, Physical = 1 }
 
+// Approved is deliberately 0 (the C# default). It matches the database default,
+// so rows that already exist when the column is added are treated as approved members.
+public enum MembershipStatus { Approved = 0, Pending = 1, Rejected = 2 }
+
+// Same idea for groups: Approved = 0 so groups that existed before this feature stay public.
+// New groups are explicitly set to Pending by the controller.
+public enum GroupApproval { Approved = 0, Pending = 1, Rejected = 2 }
+
+public static class Roles
+{
+    public const string User = "User";
+    public const string Admin = "Admin";
+}
+
 public class User
 {
     public int Id { get; set; }
@@ -11,6 +25,7 @@ public class User
     [MaxLength(12)] public string Username { get; set; } = "";    // unique (case-insensitive), stored exactly as typed, used to log in
     [MaxLength(200)] public string Email { get; set; } = "";
     [MaxLength(300)] public string Bio { get; set; } = "";
+    [MaxLength(10)] public string Role { get; set; } = Roles.User;   // "User" or "Admin"
     public string PasswordHash { get; set; } = "";
 }
 
@@ -24,6 +39,7 @@ public class StudyGroup
     public TimeOnly Time { get; set; }
     [MaxLength(200)] public string? Location { get; set; }
     [MaxLength(1000)] public string Description { get; set; } = "";
+    public GroupApproval ApprovalStatus { get; set; } = GroupApproval.Pending;   // new groups wait for an Admin
     public int CreatorId { get; set; }
     public User Creator { get; set; } = null!;
     public ICollection<GroupMember> Members { get; set; } = new List<GroupMember>();
@@ -31,6 +47,8 @@ public class StudyGroup
 
     [NotMapped] public string SessionLabel => SessionType == SessionKind.Physical ? "Physical Meetup" : "Online";
     [NotMapped] public string When => $"{Date:ddd, MMM d, yyyy} at {Time:h:mm tt}";
+    // Only approved members count (Members also holds pending and declined requests)
+    [NotMapped] public int ApprovedCount => Members.Count(m => m.Status == MembershipStatus.Approved);
 }
 
 public class GroupMember
@@ -38,7 +56,8 @@ public class GroupMember
     public int Id { get; set; }
     public int GroupId { get; set; }
     public int UserId { get; set; }
-    public DateTime JoinedAt { get; set; } = DateTime.UtcNow;
+    public MembershipStatus Status { get; set; } = MembershipStatus.Approved;
+    public DateTime JoinedAt { get; set; } = DateTime.UtcNow;   // request time while Pending, approval time once Approved
     public StudyGroup Group { get; set; } = null!;
     public User User { get; set; } = null!;
 }

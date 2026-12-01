@@ -1,3 +1,5 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -14,9 +16,27 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
     .AddCookie(o =>
     {
         o.LoginPath = "/Account/Login";
-        o.AccessDeniedPath = "/Account/Login";
+        o.AccessDeniedPath = "/Home/Denied";   // logged in but not allowed (e.g. a student opening /Admin)
         o.ExpireTimeSpan = TimeSpan.FromDays(7);
         o.SlidingExpiration = true;
+
+        // On every request, make sure the account still exists and its role still matches the cookie.
+        // A deleted user is signed out, and a role change (or an old cookie without a role) forces a fresh login.
+        o.Events.OnValidatePrincipal = async ctx =>
+        {
+            var role = ctx.Principal?.FindFirstValue(ClaimTypes.Role) ?? "";
+            var ok = int.TryParse(ctx.Principal?.FindFirstValue(ClaimTypes.NameIdentifier), out var id);
+            if (ok)
+            {
+                var db = ctx.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
+                ok = await db.Users.AsNoTracking().AnyAsync(u => u.Id == id && u.Role == role);
+            }
+            if (!ok)
+            {
+                ctx.RejectPrincipal();
+                await ctx.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+            }
+        };
     });
 
 var app = builder.Build();
@@ -30,10 +50,7 @@ using (var scope = app.Services.CreateScope())
 }
 
 // ---- Global error handling (must be first in the pipeline) ----
-// Unhandled exceptions -> /Home/Error (HTTP 500)
 app.UseExceptionHandler("/Home/Error");
-// Empty 4xx/5xx responses (unknown URL, NotFound(), Forbid...) -> /Home/Error?statusCode=404 etc.
-// The original status code is kept, so the browser still receives a real 404.
 app.UseStatusCodePagesWithReExecute("/Home/Error", "?statusCode={0}");
 
 app.UseStaticFiles();

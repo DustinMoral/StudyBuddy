@@ -1,0 +1,49 @@
+﻿.badge-pending {
+    background: #f4e3b5;
+    color: #5a3d0a;
+    border: 1px solid #d9bf7a;
+    font-weight: 600;
+}
+
+.pending-card {
+    border-left: 4px solid var(--sb-khaki);
+}
+
+.request-row {
+    transition: background-color .2s ease;
+}
+
+    .request-row:hover {
+        background: #f6eedb;
+    }
+
+.req-avatar {
+    width: 2.4rem;
+    height: 2.4rem;
+    border-radius: 50%;
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--sb-espresso);
+    color: #fbf0d5;
+    font-family: Georgia, "Palatino Linotype", serif;
+}
+
+.notice-bar {
+    background: #efe4c8;
+    border: 1px solid #d8c3a0;
+    color: var(--sb-espresso);
+    border-radius: .75rem;
+    padding: .65rem 1rem;
+}
+
+    .notice-bar a {
+        font-weight: 600;
+    }
+
+@media (prefers-reduced-motion: reduce) {
+    .request-row {
+        transition: none !important;
+    }
+}

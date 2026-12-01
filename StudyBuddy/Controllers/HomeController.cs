@@ -10,6 +10,9 @@ public class HomeController(ILogger<HomeController> logger, IWebHostEnvironment 
 {
     public IActionResult Index() => RedirectToAction("Index", "Groups");
 
+    // Where the cookie middleware sends a logged-in user who isn't allowed to see a page
+    public IActionResult Denied() => Error(403);
+
     // No [HttpGet]: the exception handler re-executes with the ORIGINAL method (could be POST).
     [IgnoreAntiforgeryToken]
     [ResponseCache(Duration = 0, Location = ResponseCacheLocation.None, NoStore = true)]
@@ -40,7 +43,7 @@ public class HomeController(ILogger<HomeController> logger, IWebHostEnvironment 
                     "We couldn't complete that request. Please try again.")
         };
 
-        return View(new ErrorViewModel
+        return View("Error", new ErrorViewModel
         {
             StatusCode = code,
             Title = title,

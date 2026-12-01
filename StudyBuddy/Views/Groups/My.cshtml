@@ -1,11 +1,14 @@
 ﻿@model List<StudyGroup>
 @{
     ViewData["Title"] = "My Groups";
+    var requested = (ViewBag.Requested as List<StudyGroup>) ?? new List<StudyGroup>();
+    var awaiting = (ViewBag.AwaitingAdmin as List<StudyGroup>) ?? new List<StudyGroup>();
+    var rejected = (ViewBag.RejectedGroups as List<StudyGroup>) ?? new List<StudyGroup>();
     var empty = new EmptyStateVm
     {
         Icon = "bi-people",
         Title = "You haven't joined any groups yet",
-        Text = "Join an existing study group to chat with classmates, or start your own.",
+        Text = "Send a request to join a study group, or start your own. New groups are reviewed by an Admin before they appear publicly.",
         ActionText = "Browse groups",
         ActionUrl = Url.Action("Index", "Groups"),
         SecondaryText = "Create a group",
@@ -13,13 +16,51 @@
     };
 }
 <h2 class="mb-3 fade-in">My Groups</h2>
-@if (!Model.Any())
+
+@if (!Model.Any() && !requested.Any() && !awaiting.Any() && !rejected.Any())
 {
     <partial name="_EmptyState" model="empty" />
 }
-else
+
+@if (awaiting.Any())
+{
+    <div class="notice-bar mb-3 d-flex gap-2 align-items-start fade-in">
+        <i class="bi bi-hourglass-split mt-1"></i>
+        <div>
+            <strong>@awaiting.Count group@(awaiting.Count == 1 ? " is" : "s are") awaiting Admin approval.</strong>
+            They won't appear in the public list, and chat and join requests stay closed, until an Admin approves them.
+        </div>
+    </div>
+    <h5 class="mb-3 fade-in"><i class="bi bi-hourglass-split"></i> Awaiting Admin approval</h5>
+    <div class="row g-3 mb-4">@foreach (var g in awaiting) {
+    <partial name="_Card" model="g" />
+}
+</div>
+}
+
+@if (Model.Any())
 {
     <div class="row g-3">@foreach (var g in Model) {
+    <partial name="_Card" model="g" />
+}
+</div>
+}
+
+@if (requested.Any())
+{
+    <h5 class="mt-4 mb-3 fade-in"><i class="bi bi-hourglass-split"></i> Awaiting approval to join</h5>
+    <p class="small text-muted mb-3">The group creator needs to approve these requests before you can chat. Open a group to cancel your request.</p>
+    <div class="row g-3">@foreach (var g in requested) {
+    <partial name="_Card" model="g" />
+}
+</div>
+}
+
+@if (rejected.Any())
+{
+    <h5 class="mt-4 mb-3 fade-in"><i class="bi bi-x-circle"></i> Not approved</h5>
+    <p class="small text-muted mb-3">An Admin rejected these groups. Open a group and choose Edit to change it. Saving sends it back for approval.</p>
+    <div class="row g-3">@foreach (var g in rejected) {
     <partial name="_Card" model="g" />
 }
 </div>

@@ -1,6 +1,13 @@
 ﻿@model StudyGroup
 @{
-    var mine = (ViewBag.MyIds as HashSet<int>)?.Contains(Model.Id) == true;
+    int uid = ViewBag.Uid;
+    var approvedIds = ViewBag.MyIds as HashSet<int>;
+    var pendingIds = ViewBag.PendingIds as HashSet<int>;
+    bool live = Model.ApprovalStatus == GroupApproval.Approved;                 // visible to the public
+    bool isCreator = Model.CreatorId == uid;
+    bool mine = isCreator || approvedIds?.Contains(Model.Id) == true;          // approved member or creator
+    bool pending = !mine && pendingIds?.Contains(Model.Id) == true;            // my join request is waiting
+    int requests = isCreator && live ? Model.Members.Count(m => m.Status == MembershipStatus.Pending) : 0;
     var physical = Model.SessionType == SessionKind.Physical;
 }
 <div class="col-md-6 col-lg-4 fade-item">
@@ -18,15 +25,42 @@
             {
                 <p class="small mb-1"><i class="bi bi-geo-alt"></i> @Model.Location</p>
             }
-            <p class="small mb-1"><i class="bi bi-people"></i> @Model.Members.Count member(s) &middot; by @Model.Creator.Name</p>
+            <p class="small mb-1"><i class="bi bi-people"></i> @Model.ApprovedCount member(s) &middot; by @Model.Creator.Name</p>
             <p class="card-text small text-muted mt-2">@(Model.Description.Length > 110 ? Model.Description[..110] + "…" : Model.Description)</p>
         </div>
-        <div class="card-footer d-flex align-items-center gap-2">
+        <div class="card-footer d-flex flex-wrap align-items-center gap-2">
             <a asp-action="Details" asp-route-id="@Model.Id" class="btn btn-outline-primary btn-sm">Details</a>
-            @if (mine)
+            @if (!live)
+            {
+                @if (Model.ApprovalStatus == GroupApproval.Pending)
+                {
+                    <span class="ms-auto badge badge-pending"><span class="live-dot warn me-1"></span>Awaiting admin approval</span>
+                }
+                else
+                {
+                    <span class="ms-auto badge badge-rejected"><i class="bi bi-x-circle"></i> Rejected</span>
+                }
+            }
+            else if (mine)
             {
                 <a asp-action="Chat" asp-route-id="@Model.Id" class="btn btn-primary btn-sm"><i class="bi bi-chat-dots"></i> Chat</a>
-                <span class="ms-auto badge badge-joined"><span class="live-dot me-1"></span>Joined</span>
+                <span class="ms-auto d-flex gap-1">
+                    @if (requests > 0)
+                    {
+                        <span class="badge badge-pending"><i class="bi bi-hourglass-split"></i> @requests request@(requests == 1 ? "" : "s")</span>
+                    }
+                    <span class="badge badge-joined"><span class="live-dot me-1"></span>@(isCreator ? "Creator" : "Joined")</span>
+                </span>
+            }
+            else if (pending)
+            {
+                <span class="ms-auto badge badge-pending" aria-disabled="true"><span class="live-dot warn me-1"></span>Pending approval</span>
+            }
+            else
+            {
+                <form asp-action="RequestJoin" asp-route-id="@Model.Id" method="post" class="ms-auto">
+                    <button class="btn btn-success btn-sm"><i class="bi bi-person-plus"></i> Request to join</button>
+                </form>
             }
         </div>
     </div>
