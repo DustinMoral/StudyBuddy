@@ -40,7 +40,7 @@
     {
         <div class="card-body text-center text-muted py-4">
             <i class="bi bi-check2-all display-6 d-block mb-2" style="color:var(--sb-khaki)"></i>
-            Nothing to review. New groups will show up here.
+            Nothing to review. New and edited groups will show up here.
         </div>
     }
     else
@@ -142,30 +142,51 @@
                 @foreach (var u in Model.Users)
                 {
                     var isAdminRow = u.Role == Roles.Admin;
+                    var isMe = u.Id == Model.CurrentUserId;
                     <tr>
-                        <td class="fw-semibold">@u.Name</td>
-                        <td>@u.Username</td>
-                        <td class="text-break">@u.Email</td>
-                        <td><span class="badge @(isAdminRow ? "badge-creator" : "badge-online")">@u.Role</span></td>
-                        <td>@u.Created</td>
-                        <td>@u.Joined</td>
-                        <td class="actions text-end">
-                            @if (isAdminRow)
-                            {
-                                <span class="small text-muted"><i class="bi bi-shield-lock"></i> Protected</span>
-                            }
-                            else
-                            {
-                                <form asp-action="DeleteUser" asp-route-id="@u.Id" method="post"
-                                      data-confirm="This permanently deletes @u.Name's account, the groups they created, their memberships and their chat messages. This can't be undone."
-                                      data-confirm-title="Delete @u.Name?"
-                                      data-confirm-button="Delete user">
-                                    <button class="btn btn-outline-danger btn-sm"><i class="bi bi-trash"></i> Delete</button>
-                                </form>
-                            }
-                        </td>
-                    </tr>
-                }
+                        <td class="fw-semibold">@u.Name @if (isMe) {
+                        <span class="badge badge-joined ms-1">You</span>
+                    }
+</td>
+                    <td>@u.Username</td>
+                    <td class="text-break">@u.Email</td>
+                    <td><span class="badge @(isAdminRow ? "badge-creator" : "badge-online")">@u.Role</span></td>
+                    <td>@u.Created</td>
+                    <td>@u.Joined</td>
+                    <td class="actions text-end">
+                        @if (isMe)
+                        {
+                            <span class="small text-muted"><i class="bi bi-shield-lock"></i> Your account</span>
+                        }
+                        else if (isAdminRow)
+                        {
+                            <form asp-action="SetRole" asp-route-id="@u.Id" method="post"
+                                  data-confirm="@u.Name will lose access to the Admin dashboard and become a regular user. They are signed out until they log in again."
+                                  data-confirm-title="Make @u.Name a regular user?"
+                                  data-confirm-button="Make user">
+                                <input type="hidden" name="role" value="@Roles.User" />
+                                <button class="btn btn-outline-secondary btn-sm"><i class="bi bi-arrow-down-circle"></i> Make user</button>
+                            </form>
+                        }
+                        else
+                        {
+                            <form asp-action="SetRole" asp-route-id="@u.Id" method="post"
+                                  data-confirm="@u.Name will be able to approve or reject groups and delete users and groups. They need to log in again to see the dashboard."
+                                  data-confirm-title="Make @u.Name an Admin?"
+                                  data-confirm-button="Make Admin">
+                                <input type="hidden" name="role" value="@Roles.Admin" />
+                                <button class="btn btn-outline-primary btn-sm"><i class="bi bi-arrow-up-circle"></i> Make Admin</button>
+                            </form>
+                            <form asp-action="DeleteUser" asp-route-id="@u.Id" method="post"
+                                  data-confirm="This permanently deletes @u.Name's account, the groups they created, their memberships and their chat messages. This can't be undone."
+                                  data-confirm-title="Delete @u.Name?"
+                                  data-confirm-button="Delete user">
+                                <button class="btn btn-outline-danger btn-sm"><i class="bi bi-trash"></i> Delete</button>
+                            </form>
+                        }
+                    </td>
+                </tr>
+                                }
             </tbody>
         </table>
     </div>

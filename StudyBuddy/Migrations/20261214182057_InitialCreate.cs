@@ -22,7 +22,9 @@ namespace StudyBuddy.Migrations
                     Email = table.Column<string>(type: "TEXT", maxLength: 200, nullable: false),
                     Bio = table.Column<string>(type: "TEXT", maxLength: 300, nullable: false),
                     Role = table.Column<string>(type: "TEXT", maxLength: 10, nullable: false, defaultValue: "User"),
-                    PasswordHash = table.Column<string>(type: "TEXT", nullable: false)
+                    PasswordHash = table.Column<string>(type: "TEXT", nullable: false),
+                    ResetTokenHash = table.Column<string>(type: "TEXT", maxLength: 64, nullable: true),
+                    ResetTokenExpires = table.Column<DateTime>(type: "TEXT", nullable: true)
                 },
                 constraints: table =>
                 {

@@ -15,6 +15,7 @@ public class AdminController(AppDbContext db) : Controller
     {
         var vm = new AdminDashboardVm
         {
+            CurrentUserId = Uid,
             TotalUsers = await db.Users.CountAsync(),
             ApprovedGroups = await db.Groups.CountAsync(g => g.ApprovalStatus == GroupApproval.Approved),
             PendingGroups = await db.Groups.CountAsync(g => g.ApprovalStatus == GroupApproval.Pending),
@@ -74,6 +75,27 @@ public class AdminController(AppDbContext db) : Controller
         return RedirectToAction(nameof(Index));
     }
 
+    // Promote a student to Admin or demote an Admin to a regular user.
+    // You can't change your own role, so there is always at least one Admin left.
+    // The changed user is signed out on their next click and gets the new role when they log in again.
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> SetRole(int id, string role)
+    {
+        if (role != Roles.Admin && role != Roles.User) return BadRequest();
+
+        var u = await db.Users.FindAsync(id);
+        if (u == null) return NotFound();
+        if (u.Id == Uid) { TempData["Error"] = "You can't change your own role."; return RedirectToAction(nameof(Index)); }
+        if (u.Role == role) { TempData["Error"] = $"{u.Name} is already {(role == Roles.Admin ? "an Admin" : "a regular user")}."; return RedirectToAction(nameof(Index)); }
+
+        u.Role = role;
+        await db.SaveChangesAsync();
+        TempData["Success"] = role == Roles.Admin
+            ? $"{u.Name} is now an Admin. They need to log in again to see the Admin dashboard."
+            : $"{u.Name} is now a regular user.";
+        return RedirectToAction(nameof(Index));
+    }
+
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> DeleteUser(int id)
     {
@@ -81,7 +103,7 @@ public class AdminController(AppDbContext db) : Controller
         if (u == null) return NotFound();
         if (u.Role == Roles.Admin || u.Id == Uid)
         {
-            TempData["Error"] = "Administrator accounts can't be deleted.";
+            TempData["Error"] = "Administrator accounts can't be deleted. Change the role to User first.";
             return RedirectToAction(nameof(Index));
         }
 

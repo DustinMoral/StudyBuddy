@@ -4,6 +4,7 @@ public record AdminUserRow(int Id, string Name, string Username, string Email, s
 
 public class AdminDashboardVm
 {
+    public int CurrentUserId { get; set; }   // so the table can mark "You" and hide role buttons on your own row
     public int TotalUsers { get; set; }
     public int ApprovedGroups { get; set; }
     public int PendingGroups { get; set; }

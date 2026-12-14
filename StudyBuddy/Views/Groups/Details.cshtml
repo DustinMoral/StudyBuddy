@@ -87,11 +87,19 @@
         {
           <a asp-action="Chat" asp-route-id="@Model.Id" class="btn btn-primary"><span class="live-dot light me-2"></span>Open chat</a>
           <form asp-action="Leave" asp-route-id="@Model.Id" method="post"
-                data-confirm="You will lose access to this group's chat. You can request to join again later."
+                data-confirm="You will lose access to this group's chat. You can @(isAdmin ? "join" : "request to join") again later."
                 data-confirm-title="Leave @Model.Subject?"
                 data-confirm-button="Leave group">
             <button class="btn btn-outline-danger">Leave group</button>
           </form>
+        }
+        else if (isAdmin)
+        {
+          @* Admins join instantly: no creator approval needed *@
+          <form asp-action="RequestJoin" asp-route-id="@Model.Id" method="post">
+            <button class="btn btn-success"><i class="bi bi-person-plus"></i> Join group</button>
+          </form>
+          <span class="small text-muted"><i class="bi bi-shield-lock"></i> As an Admin you join without approval.</span>
         }
         else if (myStatus == "Pending")
         {
@@ -120,11 +128,13 @@
     {
       <div class="card shadow-sm mt-4 fade-in"><div class="card-body text-center py-4">
         <i class="bi bi-lock display-6 d-block mb-2" style="color:var(--sb-khaki)"></i>
-        <div class="fw-semibold">Group chat is for approved members</div>
+        <div class="fw-semibold">Group chat is for members</div>
         <div class="small text-muted">
-          @(myStatus == "Pending"
-              ? "You'll get access as soon as the group creator approves your request."
-              : "Send a request to join. The group creator will review it.")
+          @(isAdmin
+              ? "Join the group to open its chat."
+              : myStatus == "Pending"
+                  ? "You'll get access as soon as the group creator approves your request."
+                  : "Send a request to join. The group creator will review it.")
         </div>
       </div></div>
     }
@@ -181,7 +191,13 @@
     <ul class="list-group list-group-flush">
       @foreach (var m in approved)
       {
-        <li class="list-group-item d-flex justify-content-between"><span><i class="bi bi-person"></i> @m.User.Name</span>@if (m.UserId == Model.CreatorId) { <span class="badge badge-creator">Creator</span> }</li>
+        <li class="list-group-item d-flex justify-content-between align-items-center gap-2">
+          <span class="text-break"><i class="bi bi-person"></i> @m.User.Name</span>
+          <span class="d-flex gap-1">
+            @if (m.User.Role == Roles.Admin) { <span class="badge badge-online"><i class="bi bi-shield-lock"></i> Admin</span> }
+            @if (m.UserId == Model.CreatorId) { <span class="badge badge-creator">Creator</span> }
+          </span>
+        </li>
       }
     </ul></div></div>
 </div>

@@ -4,12 +4,10 @@ namespace StudyBuddy.Models;
 
 public enum SessionKind { Online = 0, Physical = 1 }
 
-// Approved is deliberately 0 (the C# default). It matches the database default,
-// so rows that already exist when the column is added are treated as approved members.
+
 public enum MembershipStatus { Approved = 0, Pending = 1, Rejected = 2 }
 
-// Same idea for groups: Approved = 0 so groups that existed before this feature stay public.
-// New groups are explicitly set to Pending by the controller.
+
 public enum GroupApproval { Approved = 0, Pending = 1, Rejected = 2 }
 
 public static class Roles
@@ -27,6 +25,10 @@ public class User
     [MaxLength(300)] public string Bio { get; set; } = "";
     [MaxLength(10)] public string Role { get; set; } = Roles.User;   // "User" or "Admin"
     public string PasswordHash { get; set; } = "";
+
+    // Password reset: only a SHA-256 hash of the one-time token is stored, never the token itself
+    [MaxLength(64)] public string? ResetTokenHash { get; set; }
+    public DateTime? ResetTokenExpires { get; set; }
 }
 
 public class StudyGroup

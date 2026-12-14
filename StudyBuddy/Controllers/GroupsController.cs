@@ -24,6 +24,7 @@ public class GroupsController(AppDbContext db) : Controller
         ViewBag.MyIds = rows.Where(r => r.Status == MembershipStatus.Approved).Select(r => r.GroupId).ToHashSet();
         ViewBag.PendingIds = rows.Where(r => r.Status == MembershipStatus.Pending).Select(r => r.GroupId).ToHashSet();
         ViewBag.Uid = Uid;
+        ViewBag.IsAdmin = User.IsInRole(Roles.Admin);   // admins join groups directly (no creator approval)
         ViewBag.RequestsForMe = await db.Members.CountAsync(m => m.Status == MembershipStatus.Pending && m.Group.CreatorId == Uid);
     }
 
@@ -37,6 +38,13 @@ public class GroupsController(AppDbContext db) : Controller
         g.Location = f.SessionType == SessionKind.Physical ? f.Location : null;   // Online groups never keep a location
         g.Description = f.Description;
     }
+
+    // True when saving this form would actually change something about the group
+    static bool HasChanges(StudyGroup g, GroupForm f) =>
+        g.Subject != f.Subject || g.Topic != f.Topic || g.SessionType != f.SessionType ||
+        g.Date != f.Date!.Value || g.Time != f.Time!.Value ||
+        (g.Location ?? "") != (f.SessionType == SessionKind.Physical ? f.Location : "") ||
+        g.Description != f.Description;
 
     // PUBLIC list: only groups an Admin has approved. Search (keyword) + subject filter.
     // LIKE is case-insensitive in SQLite; %, _ and \ typed by the user are escaped.
@@ -77,7 +85,8 @@ public class GroupsController(AppDbContext db) : Controller
 
         var live = mine.Where(g => g.ApprovalStatus == GroupApproval.Approved).ToList();
         ViewBag.Requested = live.Where(g => pending.Contains(g.Id)).ToList();                                     // waiting for the creator
-        ViewBag.AwaitingAdmin = mine.Where(g => g.CreatorId == Uid && g.ApprovalStatus == GroupApproval.Pending).ToList();   // waiting for an Admin
+        // Waiting for an Admin: new groups AND groups sent back after an edit (shown to the creator and to its approved members)
+        ViewBag.AwaitingAdmin = mine.Where(g => g.ApprovalStatus == GroupApproval.Pending && approved.Contains(g.Id)).ToList();
         ViewBag.RejectedGroups = mine.Where(g => g.CreatorId == Uid && g.ApprovalStatus == GroupApproval.Rejected).ToList();
         return View(live.Where(g => approved.Contains(g.Id)).ToList());                                            // joined and public
     }
@@ -87,15 +96,17 @@ public class GroupsController(AppDbContext db) : Controller
         var g = await db.Groups.Include(x => x.Creator).Include(x => x.Members).ThenInclude(m => m.User).FirstOrDefaultAsync(x => x.Id == id);
         if (g == null) return NotFound();
 
+        var me = g.Members.FirstOrDefault(m => m.UserId == Uid);
         var owner = g.CreatorId == Uid;
         var admin = User.IsInRole(Roles.Admin);
-        // Pending / rejected groups are hidden from everyone except the creator and Admins
-        if (g.ApprovalStatus != GroupApproval.Approved && !owner && !admin) return NotFound();
+        var approvedMember = me?.Status == MembershipStatus.Approved;
 
-        var me = g.Members.FirstOrDefault(m => m.UserId == Uid);
+        // Pending / rejected groups are hidden from everyone except the creator, Admins and the group's own members
+        if (g.ApprovalStatus != GroupApproval.Approved && !owner && !admin && !approvedMember) return NotFound();
+
         ViewBag.IsOwner = owner;
         ViewBag.IsAdmin = admin;
-        ViewBag.IsMember = owner || me?.Status == MembershipStatus.Approved;
+        ViewBag.IsMember = owner || approvedMember;
         ViewBag.MyStatus = owner ? "Approved" : (me?.Status.ToString() ?? "None");   // Approved | Pending | Rejected | None
         return View(g);
     }
@@ -122,6 +133,7 @@ public class GroupsController(AppDbContext db) : Controller
         if (g == null) return NotFound();
         if (g.CreatorId != Uid) return Denied(id);
         ViewBag.Id = id;
+        ViewBag.Live = g.ApprovalStatus == GroupApproval.Approved;   // the page warns that changes need re-approval
         return View(new GroupForm
         {
             Subject = g.Subject,
@@ -140,15 +152,32 @@ public class GroupsController(AppDbContext db) : Controller
         var g = await db.Groups.FindAsync(id);
         if (g == null) return NotFound();
         if (g.CreatorId != Uid) return Denied(id);
-        if (!ModelState.IsValid) { ViewBag.Id = id; return View(f); }
+        if (!ModelState.IsValid)
+        {
+            ViewBag.Id = id;
+            ViewBag.Live = g.ApprovalStatus == GroupApproval.Approved;
+            return View(f);
+        }
+
+        var wasApproved = g.ApprovalStatus == GroupApproval.Approved;
+        var wasRejected = g.ApprovalStatus == GroupApproval.Rejected;
+        var changed = HasChanges(g, f);
         Apply(g, f);
 
-        // Editing a rejected group sends it back to the Admin for another look
-        var resubmitted = g.ApprovalStatus == GroupApproval.Rejected;
-        if (resubmitted) g.ApprovalStatus = GroupApproval.Pending;
+        var message = "Study group updated.";
+        if (wasRejected)
+        {
+            g.ApprovalStatus = GroupApproval.Pending;     // a rejected group goes back to the Admin after any save
+            message = "Your group was updated and resubmitted for Admin approval.";
+        }
+        else if (wasApproved && changed)
+        {
+            g.ApprovalStatus = GroupApproval.Pending;     // a public group must be re-approved after real changes
+            message = "Your changes were saved. The group is hidden and chat is paused until an Admin approves it again.";
+        }
 
         await db.SaveChangesAsync();
-        TempData["Success"] = resubmitted ? "Your group was updated and resubmitted for Admin approval." : "Study group updated.";
+        TempData["Success"] = message;
         return RedirectToAction(nameof(Details), new { id });
     }
 
@@ -175,7 +204,9 @@ public class GroupsController(AppDbContext db) : Controller
 
     // ---------------- Join-request workflow ----------------
 
-    // Sends a PENDING request. Nobody joins automatically. Only possible for approved (public) groups.
+    // Students: sends a PENDING request that the group creator must approve.
+    // Admins: join immediately (no approval needed).
+    // Only possible for approved (public) groups.
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> RequestJoin(int id)
     {
@@ -184,6 +215,26 @@ public class GroupsController(AppDbContext db) : Controller
         if (g.CreatorId == Uid) return RedirectToAction(nameof(Details), new { id });
 
         var m = await db.Members.FirstOrDefaultAsync(x => x.GroupId == id && x.UserId == Uid);
+
+        if (User.IsInRole(Roles.Admin))
+        {
+            if (m == null)
+            {
+                db.Members.Add(new GroupMember { GroupId = id, UserId = Uid, Status = MembershipStatus.Approved, JoinedAt = DateTime.UtcNow });
+                await db.SaveChangesAsync();
+                TempData["Success"] = "You joined the group as an Admin.";
+            }
+            else if (m.Status != MembershipStatus.Approved)   // an earlier pending or declined request becomes a full membership
+            {
+                m.Status = MembershipStatus.Approved;
+                m.JoinedAt = DateTime.UtcNow;
+                await db.SaveChangesAsync();
+                TempData["Success"] = "You joined the group as an Admin.";
+            }
+            else TempData["Success"] = "You are already a member of this group.";
+            return RedirectToAction(nameof(Details), new { id });
+        }
+
         if (m == null)
         {
             db.Members.Add(new GroupMember { GroupId = id, UserId = Uid, Status = MembershipStatus.Pending, JoinedAt = DateTime.UtcNow });
@@ -273,18 +324,18 @@ public class GroupsController(AppDbContext db) : Controller
         var g = await db.Groups.FindAsync(id);
         if (g == null) return NotFound();
 
-        // Chat only exists once an Admin has approved the group
+        // Chat only runs while the group is Admin-approved. A group sent back for re-approval pauses its chat.
         if (g.ApprovalStatus != GroupApproval.Approved)
         {
-            if (g.CreatorId != Uid) return NotFound();
-            TempData["Error"] = "Chat will be available once an Admin approves this group.";
+            if (!await CanAccess(id)) return NotFound();
+            TempData["Error"] = "Chat is paused until an Admin approves this group.";
             return RedirectToAction(nameof(Details), new { id });
         }
 
         if (!await CanAccess(id))
         {
             var pending = await db.Members.AnyAsync(m => m.GroupId == id && m.UserId == Uid && m.Status == MembershipStatus.Pending);
-            TempData["Error"] = pending ? "Your join request is still waiting for approval." : "Request to join this group to access its chat.";
+            TempData["Error"] = pending ? "Your join request is still waiting for approval." : "Join this group to access its chat.";
             return RedirectToAction(nameof(Details), new { id });
         }
 
