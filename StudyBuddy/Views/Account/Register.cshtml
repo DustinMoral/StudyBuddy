@@ -2,6 +2,52 @@
 @{
     ViewData["Title"] = "Create your account";
 }
+<style>
+    /* Password strength meter */
+    .pw-bar {
+        display: flex;
+        gap: 4px;
+        margin-bottom: .25rem;
+    }
+
+        .pw-bar span {
+            flex: 1;
+            height: 6px;
+            border-radius: 3px;
+            background: var(--sb-sand-deep);
+            transition: background-color .25s ease;
+        }
+
+    .pw-meter[data-level="weak"] .pw-bar span:nth-child(1) {
+        background: var(--sb-brick);
+    }
+
+    .pw-meter[data-level="strong"] .pw-bar span:nth-child(-n+2) {
+        background: var(--sb-amber);
+    }
+
+    .pw-meter[data-level="excellent"] .pw-bar span {
+        background: var(--sb-olive);
+    }
+
+    .pw-meter[data-level="weak"] [data-label] {
+        color: #9a3b2e;
+    }
+
+    .pw-meter[data-level="strong"] [data-label] {
+        color: #8a5a14;
+    }
+
+    .pw-meter[data-level="excellent"] [data-label] {
+        color: #4a5825;
+    }
+
+    @@media (prefers-reduced-motion: reduce) {
+        .pw-bar span {
+            transition: none;
+        }
+    }
+</style>
 <div class="row justify-content-center">
     <div class="col-md-9 col-lg-6 fade-in">
         <div class="card shadow-sm">
@@ -17,7 +63,10 @@
 
                     <div class="mb-3">
                         <label asp-for="Name" class="form-label"></label>
-                        <input asp-for="Name" class="form-control" placeholder="e.g. Maria Clara Santos" required minlength="2" maxlength="100" autocomplete="name" data-trim />
+                        <input asp-for="Name" class="form-control" placeholder="e.g. Maria Clara Santos" required minlength="2" maxlength="100"
+                               autocomplete="name" data-trim data-name data-name-warn="nameWarn" />
+                        <div class="form-text">Letters only. Numbers aren't allowed.</div>
+                        <span id="nameWarn" class="text-danger small d-none" role="alert">Numbers and symbols aren't allowed in a name.</span>
                         <span asp-validation-for="Name" class="text-danger small"></span>
                     </div>
 
@@ -43,8 +92,14 @@
                         <div class="col-md-6">
                             <label asp-for="Password" class="form-label"></label>
                             <div class="input-group">
-                                <input asp-for="Password" class="form-control" placeholder="8 to 12 characters" required minlength="8" maxlength="12" autocomplete="new-password" data-nospace />
+                                <input asp-for="Password" class="form-control" placeholder="8 to 12 characters" required minlength="8" maxlength="12"
+                                       autocomplete="new-password" data-nospace data-strength="pwMeter" />
                                 <button type="button" class="btn btn-outline-secondary" data-toggle-password="Password" aria-label="Show password" aria-pressed="false"><i class="bi bi-eye"></i></button>
+                            </div>
+                            <div id="pwMeter" class="pw-meter mt-2 d-none" aria-live="polite">
+                                <div class="pw-bar" aria-hidden="true"><span></span><span></span><span></span></div>
+                                <div class="small">Password strength: <strong data-label></strong></div>
+                                <div class="small text-muted" data-hint></div>
                             </div>
                             <div class="form-text">8 to 12 characters, no spaces.</div>
                             <span asp-validation-for="Password" class="text-danger small"></span>

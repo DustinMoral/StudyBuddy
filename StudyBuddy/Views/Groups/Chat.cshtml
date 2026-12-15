@@ -2,7 +2,65 @@
 @{
     ViewData["Title"] = "Chat";
     var back = Url.Action("Details", "Groups", new { id = Model.GroupId });
+    var uploadUrl = Url.Action("Upload", "Groups", new { id = Model.GroupId });
 }
+<style>
+    /* Photos and videos inside chat bubbles */
+    .chat-media {
+        display: block;
+        width: auto;
+        max-width: min(100%, 360px);
+        max-height: 320px;
+        border-radius: .6rem;
+        margin: .25rem 0;
+        background: #000;
+    }
+
+    video.chat-media {
+        width: 360px;
+    }
+
+    .bubble a {
+        display: block;
+    }
+
+    /* Attachment preview above the message box */
+    .attach-preview {
+        display: flex;
+        align-items: center;
+        gap: .75rem;
+        padding: .5rem .75rem;
+        margin-bottom: .5rem;
+        background: var(--sb-sand);
+        border: 1px solid #dcc9a0;
+        border-radius: .6rem;
+    }
+
+        .attach-preview img {
+            width: 3rem;
+            height: 3rem;
+            object-fit: cover;
+            border-radius: .4rem;
+        }
+
+        .attach-preview .ap-icon {
+            width: 3rem;
+            height: 3rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: var(--sb-espresso-2);
+            color: #fbf0d5;
+            border-radius: .4rem;
+            font-size: 1.4rem;
+            flex: 0 0 auto;
+        }
+
+    .upload-progress .progress-bar {
+        background: var(--sb-espresso-2);
+    }
+</style>
+
 <div class="page-nav fade-in"><partial name="_BackButton" model="back" /></div>
 <div class="mb-2 fade-in">
     <h4 class="mb-0">@Model.Title</h4>
@@ -22,28 +80,64 @@
         }
     </div>
     <div class="card-footer">
+        <div id="tokenHolder">@Html.AntiForgeryToken()</div>
+
+        <div id="attachPreview" class="attach-preview d-none">
+            <img id="apThumb" alt="" class="d-none" />
+            <div id="apIcon" class="ap-icon d-none"><i class="bi bi-camera-video"></i></div>
+            <div class="flex-grow-1" style="min-width:0">
+                <div id="apName" class="small fw-semibold text-truncate"></div>
+                <div id="apInfo" class="small text-muted"></div>
+            </div>
+            <button type="button" id="apRemove" class="btn-close" aria-label="Remove attachment"></button>
+        </div>
+
+        <div id="progressWrap" class="progress upload-progress mb-2 d-none" role="progressbar" aria-label="Upload progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <div id="progressBar" class="progress-bar" style="width:0%"></div>
+        </div>
+
         <form id="chatForm" class="input-group">
+            <button type="button" id="attachBtn" class="btn btn-outline-secondary" title="Attach a photo or video" aria-label="Attach a photo or video" disabled><i class="bi bi-paperclip"></i></button>
+            <input type="file" id="fileInput" class="d-none"
+                   accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm,video/quicktime,.jpg,.jpeg,.png,.gif,.webp,.mp4,.webm,.mov" />
             <input id="msgInput" class="form-control" maxlength="1000" autocomplete="off" placeholder="Type a message…" />
             <button id="sendBtn" class="btn btn-primary" disabled>Send</button>
         </form>
-        <div id="err" class="text-danger small mt-1"></div>
+        <div class="form-text">Photos up to 8 MB (JPG, PNG, GIF, WebP) and videos up to 25 MB (MP4, WebM, MOV).</div>
+        <div id="err" class="text-danger small mt-1" role="alert"></div>
     </div>
 </div>
 @section Scripts {
     <script src="https://cdn.jsdelivr.net/npm/@@microsoft/signalr@8.0.7/dist/browser/signalr.min.js"></script>
     <script>
         const groupId = @Model.GroupId, myId = @Model.MyId;
+        const uploadUrl = @Html.Raw(Json.Serialize(uploadUrl));
         const initial = @Json.Serialize(Model.Messages);
         const box = document.getElementById('messages'), input = document.getElementById('msgInput'),
               btn = document.getElementById('sendBtn'), statusEl = document.getElementById('status'),
-              dot = document.getElementById('dot'), err = document.getElementById('err');
+              dot = document.getElementById('dot'), err = document.getElementById('err'),
+              attachBtn = document.getElementById('attachBtn'), fileInput = document.getElementById('fileInput'),
+              preview = document.getElementById('attachPreview'), apThumb = document.getElementById('apThumb'),
+              apIcon = document.getElementById('apIcon'), apName = document.getElementById('apName'),
+              apInfo = document.getElementById('apInfo'), apRemove = document.getElementById('apRemove'),
+              progressWrap = document.getElementById('progressWrap'), progressBar = document.getElementById('progressBar');
+
+        let connected = false, busy = false, pendingFile = null, previewUrl = null;
+        const IMG_EXT = ['jpg', 'jpeg', 'png', 'gif', 'webp'], VID_EXT = ['mp4', 'webm', 'mov'];
+        const MAX_IMG = 8 * 1024 * 1024, MAX_VID = 25 * 1024 * 1024;
 
         // state: 'ok' (olive, pulsing), 'warn' (amber, pulsing), 'off' (brick, still)
         function setStatus(text, state) {
           statusEl.textContent = text;
           dot.className = 'live-dot me-1' + (state === 'ok' ? '' : ' ' + state);
         }
+        function refreshControls() {
+          btn.disabled = !connected || busy;
+          attachBtn.disabled = !connected || busy;
+          apRemove.disabled = busy;
+        }
 
+        // ---------- Rendering ----------
         function addMessage(m, animate) {
           const empty = document.getElementById('emptyChat');   // first message removes the empty state
           if (empty) empty.remove();
@@ -53,16 +147,44 @@
           wrap.className = 'd-flex ' + (mine ? 'justify-content-end' : 'justify-content-start') + (animate ? ' fade-in' : '');
           const bubble = document.createElement('div');
           bubble.className = 'bubble ' + (mine ? 'bubble-me' : 'bubble-other');
+
           const head = document.createElement('div');
           head.className = 'b-name';
           head.textContent = mine ? 'You' : m.sender;
-          const body = document.createElement('div');
-          body.className = 'b-body';
-          body.textContent = m.content;
+          bubble.append(head);
+
+          // Photo or video (only our own members-only URLs are ever rendered)
+          if (m.mediaUrl && m.mediaUrl.startsWith('/')) {
+            if (m.mediaType === 'image') {
+              const a = document.createElement('a');
+              a.href = m.mediaUrl; a.target = '_blank'; a.rel = 'noopener';
+              const img = document.createElement('img');
+              img.className = 'chat-media';
+              img.src = m.mediaUrl; img.alt = m.mediaName || 'Photo'; img.loading = 'lazy';
+              img.addEventListener('load', () => { box.scrollTop = box.scrollHeight; });
+              a.append(img); bubble.append(a);
+            } else if (m.mediaType === 'video') {
+              const v = document.createElement('video');
+              v.className = 'chat-media';
+              v.src = m.mediaUrl; v.controls = true; v.preload = 'metadata'; v.playsInline = true;
+              v.addEventListener('loadedmetadata', () => { box.scrollTop = box.scrollHeight; });
+              bubble.append(v);
+            }
+          }
+
+          if (m.content) {
+            const body = document.createElement('div');
+            body.className = 'b-body';
+            body.textContent = m.content;
+            bubble.append(body);
+          }
+
           const time = document.createElement('div');
           time.className = 'b-time';
           time.textContent = new Date(m.sentAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
-          bubble.append(head, body, time); wrap.append(bubble); box.append(wrap);
+          bubble.append(time);
+
+          wrap.append(bubble); box.append(wrap);
           box.scrollTop = box.scrollHeight;
         }
         initial.forEach(m => addMessage(m, false));
@@ -70,26 +192,116 @@
         const sayHi = document.getElementById('sayHi');
         if (sayHi) sayHi.addEventListener('click', () => input.focus());
 
+        // ---------- SignalR ----------
         const conn = new signalR.HubConnectionBuilder().withUrl('/chathub').withAutomaticReconnect().build();
         conn.on('ReceiveMessage', m => addMessage(m, true));
 
         async function join() {
-          try { await conn.invoke('JoinGroup', groupId); setStatus('Live', 'ok'); btn.disabled = false; }
-          catch (e) { setStatus('Not allowed', 'off'); err.textContent = e.message.replace(/^.*HubException: /, ''); btn.disabled = true; }
+          try { await conn.invoke('JoinGroup', groupId); setStatus('Live', 'ok'); connected = true; }
+          catch (e) { setStatus('Not allowed', 'off'); err.textContent = e.message.replace(/^.*HubException: /, ''); connected = false; }
+          refreshControls();
         }
-        conn.onreconnecting(() => { setStatus('Reconnecting…', 'warn'); btn.disabled = true; });
+        conn.onreconnecting(() => { setStatus('Reconnecting…', 'warn'); connected = false; refreshControls(); });
         conn.onreconnected(join);
-        conn.onclose(() => { setStatus('Disconnected. Refresh the page.', 'off'); btn.disabled = true; });
+        conn.onclose(() => { setStatus('Disconnected. Refresh the page.', 'off'); connected = false; refreshControls(); });
         conn.start().then(join).catch(() => setStatus('Connection failed', 'off'));
 
+        // ---------- Attachments ----------
+        const fmtSize = b => b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
+        function kindOf(file) {
+          const ext = (file.name.split('.').pop() || '').toLowerCase();
+          if (IMG_EXT.includes(ext)) return 'image';
+          if (VID_EXT.includes(ext)) return 'video';
+          return null;
+        }
+
+        function clearAttachment() {
+          pendingFile = null;
+          if (previewUrl) { URL.revokeObjectURL(previewUrl); previewUrl = null; }
+          apThumb.removeAttribute('src');
+          preview.classList.add('d-none');
+          input.placeholder = 'Type a message…';
+        }
+        function setAttachment(file, kind) {
+          clearAttachment();
+          pendingFile = file;
+          apName.textContent = file.name;
+          apInfo.textContent = (kind === 'image' ? 'Photo' : 'Video') + ', ' + fmtSize(file.size);
+          if (kind === 'image') {
+            previewUrl = URL.createObjectURL(file);
+            apThumb.src = previewUrl;
+            apThumb.classList.remove('d-none'); apIcon.classList.add('d-none');
+          } else {
+            apThumb.classList.add('d-none'); apIcon.classList.remove('d-none');
+          }
+          preview.classList.remove('d-none');
+          input.placeholder = 'Add a caption (optional)…';
+          input.focus();
+        }
+
+        attachBtn.addEventListener('click', () => fileInput.click());
+        apRemove.addEventListener('click', clearAttachment);
+        fileInput.addEventListener('change', () => {
+          const f = fileInput.files[0];
+          fileInput.value = '';          // so choosing the same file again still triggers a change
+          if (!f) return;
+          err.textContent = '';
+          const kind = kindOf(f);
+          if (!kind) { err.textContent = 'Only JPG, PNG, GIF, WebP photos and MP4, WebM, MOV videos can be sent.'; return; }
+          if (f.size > (kind === 'image' ? MAX_IMG : MAX_VID)) {
+            err.textContent = kind === 'image' ? 'Photos can be up to 8 MB.' : 'Videos can be up to 25 MB.';
+            return;
+          }
+          setAttachment(f, kind);
+        });
+
+        function setProgress(pct) {
+          progressWrap.classList.remove('d-none');
+          progressBar.style.width = pct + '%';
+          progressWrap.setAttribute('aria-valuenow', String(pct));
+        }
+        function hideProgress() { progressWrap.classList.add('d-none'); progressBar.style.width = '0%'; }
+
+        function upload(file, caption) {
+          return new Promise((resolve, reject) => {
+            const tokenEl = document.querySelector('#tokenHolder input[name="__RequestVerificationToken"]');
+            const fd = new FormData();
+            fd.append('file', file);
+            fd.append('caption', caption);
+            fd.append('__RequestVerificationToken', tokenEl ? tokenEl.value : '');
+
+            const xhr = new XMLHttpRequest();
+            xhr.open('POST', uploadUrl);
+            xhr.upload.onprogress = e => { if (e.lengthComputable) setProgress(Math.round(e.loaded / e.total * 100)); };
+            xhr.onload = () => {
+              let data = {};
+              try { data = JSON.parse(xhr.responseText); } catch (_) { }
+              if (xhr.status >= 200 && xhr.status < 300) resolve();
+              else reject(new Error(data.error || 'Upload failed. Please try again.'));
+            };
+            xhr.onerror = () => reject(new Error('Network error. Please try again.'));
+            setProgress(0);
+            xhr.send(fd);
+          });
+        }
+
+        // ---------- Sending ----------
         document.getElementById('chatForm').addEventListener('submit', async e => {
           e.preventDefault();
+          if (busy) return;
           const text = input.value.trim();
-          if (!text) return;                       // empty / whitespace-only messages are never sent
+          if (!pendingFile && !text) return;       // empty / whitespace-only messages are never sent
           err.textContent = '';
-          try { await conn.invoke('SendMessage', groupId, text); input.value = ''; }
-          catch (ex) { err.textContent = ex.message.replace(/^.*HubException: /, ''); }
-          input.focus();
+          busy = true; refreshControls();
+          try {
+            if (pendingFile) { await upload(pendingFile, text); clearAttachment(); }
+            else { await conn.invoke('SendMessage', groupId, text); }
+            input.value = '';
+          } catch (ex) {
+            err.textContent = ex.message.replace(/^.*HubException: /, '');
+          } finally {
+            busy = false; hideProgress(); refreshControls(); input.focus();
+          }
         });
         box.scrollTop = box.scrollHeight;
     </script>

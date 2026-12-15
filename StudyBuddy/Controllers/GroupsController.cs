@@ -1,13 +1,16 @@
 ﻿using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using StudyBuddy.Data;
+using StudyBuddy.Hubs;
 using StudyBuddy.Models;
+using StudyBuddy.Services;
 namespace StudyBuddy.Controllers;
 
 [Authorize]
-public class GroupsController(AppDbContext db) : Controller
+public class GroupsController(AppDbContext db, ChatMediaStore media, IHubContext<ChatHub> hub) : Controller
 {
     int Uid => int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
     IQueryable<StudyGroup> Query() => db.Groups.Include(g => g.Creator).Include(g => g.Members);
@@ -45,6 +48,13 @@ public class GroupsController(AppDbContext db) : Controller
         g.Date != f.Date!.Value || g.Time != f.Time!.Value ||
         (g.Location ?? "") != (f.SessionType == SessionKind.Physical ? f.Location : "") ||
         g.Description != f.Description;
+
+    // One chat message as the browser sees it (photo/video messages get a members-only URL)
+    MessageDto ToDto(ChatMessage m, string sender) => new(
+        m.UserId, sender, m.Content, m.SentAt, m.Id,
+        m.AttachmentType,
+        m.AttachmentPath == null ? null : Url.Action(nameof(Media), "Groups", new { id = m.Id }),
+        m.AttachmentName);
 
     // PUBLIC list: only groups an Admin has approved. Search (keyword) + subject filter.
     // LIKE is case-insensitive in SQLite; %, _ and \ typed by the user are escaped.
@@ -196,8 +206,15 @@ public class GroupsController(AppDbContext db) : Controller
         var g = await db.Groups.FindAsync(id);
         if (g == null) return NotFound();
         if (g.CreatorId != Uid) return Denied(id);
+
+        // Remember the group's uploaded photos/videos so the files can be removed once the rows are gone
+        var files = await db.Messages.Where(m => m.GroupId == id && m.AttachmentPath != null)
+            .Select(m => m.AttachmentPath).ToListAsync();
+
         db.Groups.Remove(g);
         await db.SaveChangesAsync();
+        media.Delete(files);
+
         TempData["Success"] = "Study group deleted.";
         return RedirectToAction(nameof(My));
     }
@@ -319,6 +336,7 @@ public class GroupsController(AppDbContext db) : Controller
         return RedirectToAction(nameof(My));
     }
 
+    // ---------------- Chat ----------------
     public async Task<IActionResult> Chat(int id)
     {
         var g = await db.Groups.FindAsync(id);
@@ -339,9 +357,11 @@ public class GroupsController(AppDbContext db) : Controller
             return RedirectToAction(nameof(Details), new { id });
         }
 
-        var msgs = await db.Messages.Where(m => m.GroupId == id).OrderByDescending(m => m.Id).Take(100)
-            .Select(m => new MessageDto(m.UserId, m.User.Name, m.Content, m.SentAt)).ToListAsync();
-        msgs.Reverse();
+        var rows = await db.Messages.Include(m => m.User)
+            .Where(m => m.GroupId == id).OrderByDescending(m => m.Id).Take(100).ToListAsync();
+        rows.Reverse();
+        var msgs = rows.Select(m => ToDto(m, m.User.Name)).ToList();
+
         var where = g.SessionType == SessionKind.Physical ? $"{g.SessionLabel} at {g.Location}" : g.SessionLabel;
         return View(new ChatVm
         {
@@ -351,6 +371,64 @@ public class GroupsController(AppDbContext db) : Controller
             MyId = Uid,
             Messages = msgs
         });
+    }
+
+    // Photo / video upload. Members only, approved groups only. The file is checked, saved, stored as a
+    // chat message and pushed to everyone in the group through SignalR.
+    [HttpPost, ValidateAntiForgeryToken, RequestSizeLimit(28_000_000)]
+    public async Task<IActionResult> Upload(int id, IFormFile? file, string? caption)
+    {
+        var g = await db.Groups.AsNoTracking().Where(x => x.Id == id)
+            .Select(x => new { x.ApprovalStatus }).FirstOrDefaultAsync();
+        if (g == null) return NotFound(new { error = "This group no longer exists." });
+        if (!await CanAccess(id)) return StatusCode(403, new { error = "You are not an approved member of this group." });
+        if (g.ApprovalStatus != GroupApproval.Approved) return BadRequest(new { error = "Chat is paused until an Admin approves this group." });
+
+        if (file == null || file.Length == 0) return BadRequest(new { error = "Choose a photo or video first." });
+        caption = (caption ?? "").Trim();
+        if (caption.Length > 1000) return BadRequest(new { error = "The caption is too long (max 1000 characters)." });
+
+        var (saved, error) = await media.SaveAsync(file);
+        if (saved == null) return BadRequest(new { error });
+
+        var msg = new ChatMessage
+        {
+            GroupId = id,
+            UserId = Uid,
+            Content = caption,
+            SentAt = DateTime.UtcNow,
+            AttachmentPath = saved.StoredName,
+            AttachmentType = saved.Kind,
+            AttachmentName = saved.OriginalName,
+            AttachmentContentType = saved.Mime
+        };
+        db.Messages.Add(msg);
+        try { await db.SaveChangesAsync(); }
+        catch
+        {
+            media.Delete(new[] { saved.StoredName });   // don't leave an orphan file behind
+            throw;
+        }
+
+        var sender = await db.Users.Where(u => u.Id == Uid).Select(u => u.Name).FirstAsync();
+        await hub.Clients.Group($"g{id}").SendAsync("ReceiveMessage", ToDto(msg, sender));
+        return Ok(new { ok = true });
+    }
+
+    // Serves a chat photo/video. Only people who can use that group's chat get the file; everyone else gets a 404.
+    [HttpGet]
+    public async Task<IActionResult> Media(int id)
+    {
+        var m = await db.Messages.AsNoTracking().Where(x => x.Id == id && x.AttachmentPath != null)
+            .Select(x => new { x.GroupId, x.AttachmentPath, x.AttachmentContentType }).FirstOrDefaultAsync();
+        if (m == null || !await CanAccess(m.GroupId)) return NotFound();
+
+        var path = media.PathFor(m.AttachmentPath!);
+        if (!System.IO.File.Exists(path)) return NotFound();
+
+        Response.Headers["X-Content-Type-Options"] = "nosniff";
+        Response.Headers["Cache-Control"] = "private, max-age=86400";
+        return PhysicalFile(path, m.AttachmentContentType ?? "application/octet-stream", enableRangeProcessing: true);   // range = video seeking
     }
 
     IActionResult Denied(int id) { TempData["Error"] = "Only the group creator can do that."; return RedirectToAction(nameof(Details), new { id }); }

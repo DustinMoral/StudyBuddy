@@ -95,7 +95,11 @@ namespace StudyBuddy.Migrations
                     GroupId = table.Column<int>(type: "INTEGER", nullable: false),
                     UserId = table.Column<int>(type: "INTEGER", nullable: false),
                     Content = table.Column<string>(type: "TEXT", maxLength: 1000, nullable: false),
-                    SentAt = table.Column<DateTime>(type: "TEXT", nullable: false)
+                    SentAt = table.Column<DateTime>(type: "TEXT", nullable: false),
+                    AttachmentPath = table.Column<string>(type: "TEXT", maxLength: 60, nullable: true),
+                    AttachmentType = table.Column<string>(type: "TEXT", maxLength: 10, nullable: true),
+                    AttachmentName = table.Column<string>(type: "TEXT", maxLength: 100, nullable: true),
+                    AttachmentContentType = table.Column<string>(type: "TEXT", maxLength: 50, nullable: true)
                 },
                 constraints: table =>
                 {

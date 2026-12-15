@@ -4,16 +4,32 @@ namespace StudyBuddy.Models;
 
 public enum SessionKind { Online = 0, Physical = 1 }
 
-
+// Approved is deliberately 0 (the C# default). It matches the database default,
+// so rows that already exist when the column is added are treated as approved members.
 public enum MembershipStatus { Approved = 0, Pending = 1, Rejected = 2 }
 
-
+// Same idea for groups: Approved = 0 so groups that existed before this feature stay public.
+// New groups are explicitly set to Pending by the controller.
 public enum GroupApproval { Approved = 0, Pending = 1, Rejected = 2 }
 
 public static class Roles
 {
     public const string User = "User";
     public const string Admin = "Admin";
+}
+
+// Full names: letters (any language), spaces, apostrophes, hyphens and periods. No numbers or other symbols.
+public static class NamePattern
+{
+    public const string Regex = @"^[\p{L}\p{M}][\p{L}\p{M} .'’\-]*\z";
+    public const string Message = "Full name can only contain letters, spaces, apostrophes, hyphens and periods (no numbers).";
+}
+
+// Group Subject and Topic: letters (any language), numbers and spaces only. No special characters.
+public static class GroupTextPattern
+{
+    public const string Regex = @"^[\p{L}\p{M}\p{Nd} ]+\z";
+    public const int DescriptionMax = 50;
 }
 
 public class User
@@ -69,8 +85,15 @@ public class ChatMessage
     public int Id { get; set; }
     public int GroupId { get; set; }
     public int UserId { get; set; }
-    [MaxLength(1000)] public string Content { get; set; } = "";
+    [MaxLength(1000)] public string Content { get; set; } = "";   // the text, or the caption of a photo/video (may be empty for media)
     public DateTime SentAt { get; set; } = DateTime.UtcNow;
+
+    // Optional photo/video. The file lives in App_Data/chat-uploads under this random stored name.
+    [MaxLength(60)] public string? AttachmentPath { get; set; }
+    [MaxLength(10)] public string? AttachmentType { get; set; }          // "image" or "video"
+    [MaxLength(100)] public string? AttachmentName { get; set; }         // original file name, for display only
+    [MaxLength(50)] public string? AttachmentContentType { get; set; }   // e.g. image/jpeg
+
     public StudyGroup Group { get; set; } = null!;
     public User User { get; set; } = null!;
 }
@@ -82,6 +105,7 @@ public class RegisterVm
 
     [Required(ErrorMessage = "Full name is required.")]
     [StringLength(100, MinimumLength = 2, ErrorMessage = "Full name must be 2 to 100 characters.")]
+    [RegularExpression(NamePattern.Regex, ErrorMessage = NamePattern.Message)]
     [Display(Name = "Full name")]
     public string Name { get => _name; set => _name = InputText.Clean(value); }   // trimmed on bind
 
@@ -132,10 +156,12 @@ public class GroupForm : IValidatableObject
 
     [Required(ErrorMessage = "Subject is required.")]
     [StringLength(100, MinimumLength = 2, ErrorMessage = "Subject must be 2 to 100 characters.")]
+    [RegularExpression(GroupTextPattern.Regex, ErrorMessage = "Subject can only contain letters, numbers and spaces (no special characters).")]
     public string Subject { get => _subject; set => _subject = InputText.Clean(value); }
 
     [Required(ErrorMessage = "Topic is required.")]
     [StringLength(150, MinimumLength = 2, ErrorMessage = "Topic must be 2 to 150 characters.")]
+    [RegularExpression(GroupTextPattern.Regex, ErrorMessage = "Topic can only contain letters, numbers and spaces (no special characters).")]
     public string Topic { get => _topic; set => _topic = InputText.Clean(value); }
 
     [Display(Name = "Session type")]
@@ -153,7 +179,7 @@ public class GroupForm : IValidatableObject
     public string Location { get => _location; set => _location = InputText.Clean(value); }
 
     [Required(ErrorMessage = "Description is required.")]
-    [StringLength(1000, ErrorMessage = "Description can be at most 1000 characters.")]
+    [StringLength(GroupTextPattern.DescriptionMax, ErrorMessage = "Description can be at most 50 characters.")]
     public string Description { get => _description; set => _description = InputText.Clean(value); }
 
     public IEnumerable<ValidationResult> Validate(ValidationContext ctx)
@@ -176,7 +202,10 @@ public class GroupForm : IValidatableObject
     }
 }
 
-public record MessageDto(int UserId, string Sender, string Content, DateTime SentAt);
+
+public record MessageDto(
+    int UserId, string Sender, string Content, DateTime SentAt,
+    int Id = 0, string? MediaType = null, string? MediaUrl = null, string? MediaName = null);
 
 public class ChatVm
 {

@@ -10,8 +10,7 @@ public class ChatHub(AppDbContext db) : Hub
 {
     int Uid => int.Parse(Context.UserIdentifier!);
 
-    // Chat requires: the group is Admin-approved AND the user is its creator or an approved member.
-    // Checked on every call, so a group sent back for re-approval stops accepting messages immediately.
+    
     async Task EnsureCanChat(int groupId)
     {
         var g = await db.Groups.Where(x => x.Id == groupId)
@@ -41,6 +40,6 @@ public class ChatHub(AppDbContext db) : Hub
         var msg = new ChatMessage { GroupId = groupId, UserId = user.Id, Content = text, SentAt = DateTime.UtcNow };
         db.Messages.Add(msg);
         await db.SaveChangesAsync();
-        await Clients.Group($"g{groupId}").SendAsync("ReceiveMessage", new MessageDto(user.Id, user.Name, msg.Content, msg.SentAt));
+        await Clients.Group($"g{groupId}").SendAsync("ReceiveMessage", new MessageDto(user.Id, user.Name, msg.Content, msg.SentAt, msg.Id));
     }
 }

@@ -7,6 +7,7 @@ public class ProfileVm
 
     [Required(ErrorMessage = "Display name is required.")]
     [StringLength(100, MinimumLength = 2, ErrorMessage = "Display name must be 2 to 100 characters.")]
+    [RegularExpression(NamePattern.Regex, ErrorMessage = "Display name can only contain letters, spaces, apostrophes, hyphens and periods (no numbers).")]
     [Display(Name = "Display name")]
     public string Name { get => _name; set => _name = InputText.Clean(value); }
 
@@ -37,7 +38,7 @@ public class ChangePasswordVm
     public string ConfirmNewPassword { get; set; } = "";
 }
 
-/// <summary>Reusable "nothing here yet" panel (see Views/Shared/_EmptyState.cshtml).</summary>
+
 public class EmptyStateVm
 {
     public string Icon { get; set; } = "bi-inbox";

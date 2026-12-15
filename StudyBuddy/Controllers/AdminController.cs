@@ -4,10 +4,11 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using StudyBuddy.Data;
 using StudyBuddy.Models;
+using StudyBuddy.Services;
 namespace StudyBuddy.Controllers;
 
 [Authorize(Roles = Roles.Admin)]
-public class AdminController(AppDbContext db) : Controller
+public class AdminController(AppDbContext db, ChatMediaStore media) : Controller
 {
     int Uid => int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
 
@@ -69,8 +70,15 @@ public class AdminController(AppDbContext db) : Controller
     {
         var g = await db.Groups.FindAsync(id);
         if (g == null) return NotFound();
+
+        // Remember the group's uploaded photos/videos so the files can be removed once the rows are gone
+        var files = await db.Messages.Where(m => m.GroupId == id && m.AttachmentPath != null)
+            .Select(m => m.AttachmentPath).ToListAsync();
+
         db.Groups.Remove(g);                    // members, join requests and messages are removed by cascade
         await db.SaveChangesAsync();
+        media.Delete(files);
+
         TempData["Success"] = $"\"{g.Subject}: {g.Topic}\" was deleted.";
         return RedirectToAction(nameof(Index));
     }
@@ -107,6 +115,11 @@ public class AdminController(AppDbContext db) : Controller
             return RedirectToAction(nameof(Index));
         }
 
+        // Uploaded photos/videos to remove afterwards: the user's own, plus everything in groups they created
+        var files = await db.Messages
+            .Where(m => m.AttachmentPath != null && (m.UserId == id || m.Group.CreatorId == id))
+            .Select(m => m.AttachmentPath).ToListAsync();
+
         // Remove everything that points at this user, in an order the foreign keys allow.
         await using var tx = await db.Database.BeginTransactionAsync();
         await db.Messages.Where(m => m.UserId == id).ExecuteDeleteAsync();   // their chat messages
@@ -114,6 +127,7 @@ public class AdminController(AppDbContext db) : Controller
         await db.Groups.Where(g => g.CreatorId == id).ExecuteDeleteAsync();  // groups they created (members/messages cascade)
         await db.Users.Where(x => x.Id == id).ExecuteDeleteAsync();
         await tx.CommitAsync();
+        media.Delete(files);
 
         TempData["Success"] = $"{u.Name} (@{u.Username}) was deleted.";
         return RedirectToAction(nameof(Index));

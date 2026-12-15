@@ -6,12 +6,14 @@ using Microsoft.EntityFrameworkCore;
 using StudyBuddy.Data;
 using StudyBuddy.Hubs;
 using StudyBuddy.Models;
+using StudyBuddy.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddControllersWithViews();
 builder.Services.AddSignalR();
 builder.Services.AddDbContext<AppDbContext>(o => o.UseSqlite(builder.Configuration.GetConnectionString("Default")));
 builder.Services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
+builder.Services.AddSingleton<ChatMediaStore>();   // chat photo/video storage
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(o =>
     {
