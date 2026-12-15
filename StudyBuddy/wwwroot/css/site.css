@@ -1,7 +1,4 @@
-/* ==========================================================
-   StudyBuddy theme: khaki, warm sand, cream, espresso
-   Overrides Bootstrap 5.3 through its CSS variables.
-   ========================================================== */
+
 :root {
     --sb-espresso: #3b2a20;
     --sb-espresso-2: #4e3a2c;

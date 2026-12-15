@@ -2,8 +2,8 @@
 @{
     var todayIso = DateTime.Today.ToString("yyyy-MM-dd");
 
-    // Pre-fill the 12-hour text box and AM/PM from the stored 24-hour time
-    // (edit page, or the form re-shown after a validation error)
+    
+    
     var timeText = ""; var selAmPm = "AM";
     if (Model.Time is { } tv)
     {
@@ -92,14 +92,14 @@
 
 <script>
     (function () {
-      // ---- Subject / Topic: letters, numbers and spaces only (typing and pasting) ----
+      
       const BAD = /[^\p{L}\p{M}\p{Nd} ]/gu;
       document.querySelectorAll('input[data-alnum]').forEach(i => {
         const warn = document.getElementById(i.dataset.warn);
         let timer = null;
         i.addEventListener('input', () => {
-          const stripped = i.value.replace(BAD, '');              // remove special characters
-          const v = stripped.replace(/ {2,}/g, ' ');              // and collapse repeated spaces
+          const stripped = i.value.replace(BAD, '');              
+          const v = stripped.replace(/ {2,}/g, ' ');              
           if (v !== i.value) i.value = v;
           if (warn && stripped !== (i.value + '').length && stripped.length !== undefined) { /* see below */ }
         });
@@ -155,7 +155,7 @@
       const todayStr = () => { const n = new Date(); return `${n.getFullYear()}-${pad(n.getMonth() + 1)}-${pad(n.getDate())}`; };
       const nowMinutes = () => { const n = new Date(); return n.getHours() * 60 + n.getMinutes(); };
 
-      // Allow only digits and a single colon (typing and pasting), max 5 characters
+      
       function clean(v) {
         v = v.replace(/[^0-9:]/g, '');
         const i = v.indexOf(':');

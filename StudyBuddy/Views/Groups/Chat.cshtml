@@ -5,7 +5,7 @@
     var uploadUrl = Url.Action("Upload", "Groups", new { id = Model.GroupId });
 }
 <style>
-    /* Photos and videos inside chat bubbles */
+    
     .chat-media {
         display: block;
         width: auto;
@@ -24,7 +24,7 @@
         display: block;
     }
 
-    /* Attachment preview above the message box */
+    
     .attach-preview {
         display: flex;
         align-items: center;
@@ -126,7 +126,7 @@
         const IMG_EXT = ['jpg', 'jpeg', 'png', 'gif', 'webp'], VID_EXT = ['mp4', 'webm', 'mov'];
         const MAX_IMG = 8 * 1024 * 1024, MAX_VID = 25 * 1024 * 1024;
 
-        // state: 'ok' (olive, pulsing), 'warn' (amber, pulsing), 'off' (brick, still)
+        
         function setStatus(text, state) {
           statusEl.textContent = text;
           dot.className = 'live-dot me-1' + (state === 'ok' ? '' : ' ' + state);
@@ -137,9 +137,9 @@
           apRemove.disabled = busy;
         }
 
-        // ---------- Rendering ----------
+        
         function addMessage(m, animate) {
-          const empty = document.getElementById('emptyChat');   // first message removes the empty state
+          const empty = document.getElementById('emptyChat');   
           if (empty) empty.remove();
 
           const mine = m.userId === myId;
@@ -153,7 +153,7 @@
           head.textContent = mine ? 'You' : m.sender;
           bubble.append(head);
 
-          // Photo or video (only our own members-only URLs are ever rendered)
+          
           if (m.mediaUrl && m.mediaUrl.startsWith('/')) {
             if (m.mediaType === 'image') {
               const a = document.createElement('a');

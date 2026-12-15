@@ -10,15 +10,14 @@ public class HomeController(ILogger<HomeController> logger, IWebHostEnvironment 
 {
     public IActionResult Index() => RedirectToAction("Index", "Groups");
 
-    // Where the cookie middleware sends a logged-in user who isn't allowed to see a page
+    
     public IActionResult Denied() => Error(403);
 
-    // No [HttpGet]: the exception handler re-executes with the ORIGINAL method (could be POST).
-    [IgnoreAntiforgeryToken]
+    
     [ResponseCache(Duration = 0, Location = ResponseCacheLocation.None, NoStore = true)]
     public IActionResult Error(int? statusCode = null)
     {
-        // Present only when an unhandled exception occurred. Logged on the server, never shown to the user.
+        
         var feature = HttpContext.Features.Get<IExceptionHandlerPathFeature>();
         if (feature?.Error != null)
         {
@@ -52,7 +51,7 @@ public class HomeController(ILogger<HomeController> logger, IWebHostEnvironment 
         });
     }
 
-    // DEVELOPMENT ONLY: deliberately throws so you can preview the 500 page. Returns 404 elsewhere.
+    
     public IActionResult Crash()
     {
         if (!env.IsDevelopment()) return NotFound();

@@ -13,17 +13,17 @@ builder.Services.AddControllersWithViews();
 builder.Services.AddSignalR();
 builder.Services.AddDbContext<AppDbContext>(o => o.UseSqlite(builder.Configuration.GetConnectionString("Default")));
 builder.Services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
-builder.Services.AddSingleton<ChatMediaStore>();   // chat photo/video storage
+builder.Services.AddSingleton<ChatMediaStore>();   
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(o =>
     {
         o.LoginPath = "/Account/Login";
-        o.AccessDeniedPath = "/Home/Denied";   // logged in but not allowed (e.g. a student opening /Admin)
+        o.AccessDeniedPath = "/Home/Denied";   
         o.ExpireTimeSpan = TimeSpan.FromDays(7);
         o.SlidingExpiration = true;
 
-        // On every request, make sure the account still exists and its role still matches the cookie.
-        // A deleted user is signed out, and a role change (or an old cookie without a role) forces a fresh login.
+        
+        
         o.Events.OnValidatePrincipal = async ctx =>
         {
             var role = ctx.Principal?.FindFirstValue(ClaimTypes.Role) ?? "";

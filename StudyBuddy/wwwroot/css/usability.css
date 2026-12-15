@@ -1,11 +1,10 @@
-﻿/* Usability additions: empty states, filter bar, profile menu, profile page, confirm modal */
+﻿
 
-/* Navbar must sit above page content so the profile dropdown is not covered */
 .sb-nav {
     z-index: 1030;
 }
 
-/* ---------- Empty states ---------- */
+
 .empty-state {
     border: 2px dashed var(--sb-sand-deep);
     background: rgba(255, 253, 247, .92);

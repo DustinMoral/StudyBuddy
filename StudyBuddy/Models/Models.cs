@@ -4,12 +4,10 @@ namespace StudyBuddy.Models;
 
 public enum SessionKind { Online = 0, Physical = 1 }
 
-// Approved is deliberately 0 (the C# default). It matches the database default,
-// so rows that already exist when the column is added are treated as approved members.
+
 public enum MembershipStatus { Approved = 0, Pending = 1, Rejected = 2 }
 
-// Same idea for groups: Approved = 0 so groups that existed before this feature stay public.
-// New groups are explicitly set to Pending by the controller.
+
 public enum GroupApproval { Approved = 0, Pending = 1, Rejected = 2 }
 
 public static class Roles
@@ -18,14 +16,14 @@ public static class Roles
     public const string Admin = "Admin";
 }
 
-// Full names: letters (any language), spaces, apostrophes, hyphens and periods. No numbers or other symbols.
+
 public static class NamePattern
 {
     public const string Regex = @"^[\p{L}\p{M}][\p{L}\p{M} .'’\-]*\z";
     public const string Message = "Full name can only contain letters, spaces, apostrophes, hyphens and periods (no numbers).";
 }
 
-// Group Subject and Topic: letters (any language), numbers and spaces only. No special characters.
+
 public static class GroupTextPattern
 {
     public const string Regex = @"^[\p{L}\p{M}\p{Nd} ]+\z";
@@ -35,14 +33,14 @@ public static class GroupTextPattern
 public class User
 {
     public int Id { get; set; }
-    [MaxLength(100)] public string Name { get; set; } = "";       // Full Name (display name)
-    [MaxLength(12)] public string Username { get; set; } = "";    // unique (case-insensitive), stored exactly as typed, used to log in
+    [MaxLength(100)] public string Name { get; set; } = "";       
+    [MaxLength(12)] public string Username { get; set; } = "";    
     [MaxLength(200)] public string Email { get; set; } = "";
     [MaxLength(300)] public string Bio { get; set; } = "";
-    [MaxLength(10)] public string Role { get; set; } = Roles.User;   // "User" or "Admin"
+    [MaxLength(10)] public string Role { get; set; } = Roles.User;   
     public string PasswordHash { get; set; } = "";
 
-    // Password reset: only a SHA-256 hash of the one-time token is stored, never the token itself
+   
     [MaxLength(64)] public string? ResetTokenHash { get; set; }
     public DateTime? ResetTokenExpires { get; set; }
 }
@@ -75,7 +73,7 @@ public class GroupMember
     public int GroupId { get; set; }
     public int UserId { get; set; }
     public MembershipStatus Status { get; set; } = MembershipStatus.Approved;
-    public DateTime JoinedAt { get; set; } = DateTime.UtcNow;   // request time while Pending, approval time once Approved
+    public DateTime JoinedAt { get; set; } = DateTime.UtcNow;   
     public StudyGroup Group { get; set; } = null!;
     public User User { get; set; } = null!;
 }
@@ -85,20 +83,20 @@ public class ChatMessage
     public int Id { get; set; }
     public int GroupId { get; set; }
     public int UserId { get; set; }
-    [MaxLength(1000)] public string Content { get; set; } = "";   // the text, or the caption of a photo/video (may be empty for media)
+    [MaxLength(1000)] public string Content { get; set; } = "";   
     public DateTime SentAt { get; set; } = DateTime.UtcNow;
 
     // Optional photo/video. The file lives in App_Data/chat-uploads under this random stored name.
     [MaxLength(60)] public string? AttachmentPath { get; set; }
-    [MaxLength(10)] public string? AttachmentType { get; set; }          // "image" or "video"
-    [MaxLength(100)] public string? AttachmentName { get; set; }         // original file name, for display only
-    [MaxLength(50)] public string? AttachmentContentType { get; set; }   // e.g. image/jpeg
+    [MaxLength(10)] public string? AttachmentType { get; set; }          
+    [MaxLength(100)] public string? AttachmentName { get; set; }         
+    [MaxLength(50)] public string? AttachmentContentType { get; set; }   
 
     public StudyGroup Group { get; set; } = null!;
     public User User { get; set; } = null!;
 }
 
-// ---------------- View models ----------------
+
 public class RegisterVm
 {
     string _name = "";

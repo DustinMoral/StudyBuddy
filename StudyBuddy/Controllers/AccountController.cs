@@ -18,7 +18,7 @@ public class AccountController(AppDbContext db, IPasswordHasher<User> hasher,
     int Uid => int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
     Task<User?> CurrentUser() => db.Users.FindAsync(Uid).AsTask();
 
-    // ---------------- Register / Login / Logout ----------------
+    
     [HttpGet] public IActionResult Register() => User.Identity?.IsAuthenticated == true ? RedirectToAction("Index", "Groups") : View();
 
     [HttpPost, ValidateAntiForgeryToken]

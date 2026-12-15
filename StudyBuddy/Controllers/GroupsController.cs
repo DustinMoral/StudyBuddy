@@ -15,12 +15,12 @@ public class GroupsController(AppDbContext db, ChatMediaStore media, IHubContext
     int Uid => int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
     IQueryable<StudyGroup> Query() => db.Groups.Include(g => g.Creator).Include(g => g.Members);
 
-    // Approved member OR the group creator
+    
     async Task<bool> CanAccess(int gid) =>
         await db.Members.AnyAsync(m => m.GroupId == gid && m.UserId == Uid && m.Status == MembershipStatus.Approved)
         || await db.Groups.AnyAsync(g => g.Id == gid && g.CreatorId == Uid);
 
-    // Data the cards need: my approved groups, my pending requests, my id, and requests waiting for ME to review
+    
     async Task LoadMine()
     {
         var rows = await db.Members.Where(m => m.UserId == Uid).Select(m => new { m.GroupId, m.Status }).ToListAsync();
@@ -42,22 +42,21 @@ public class GroupsController(AppDbContext db, ChatMediaStore media, IHubContext
         g.Description = f.Description;
     }
 
-    // True when saving this form would actually change something about the group
+    
     static bool HasChanges(StudyGroup g, GroupForm f) =>
         g.Subject != f.Subject || g.Topic != f.Topic || g.SessionType != f.SessionType ||
         g.Date != f.Date!.Value || g.Time != f.Time!.Value ||
         (g.Location ?? "") != (f.SessionType == SessionKind.Physical ? f.Location : "") ||
         g.Description != f.Description;
 
-    // One chat message as the browser sees it (photo/video messages get a members-only URL)
+    
     MessageDto ToDto(ChatMessage m, string sender) => new(
         m.UserId, sender, m.Content, m.SentAt, m.Id,
         m.AttachmentType,
         m.AttachmentPath == null ? null : Url.Action(nameof(Media), "Groups", new { id = m.Id }),
         m.AttachmentName);
 
-    // PUBLIC list: only groups an Admin has approved. Search (keyword) + subject filter.
-    // LIKE is case-insensitive in SQLite; %, _ and \ typed by the user are escaped.
+    
     public async Task<IActionResult> Index(string? q, string? subject)
     {
         q = q?.Trim();
@@ -219,11 +218,7 @@ public class GroupsController(AppDbContext db, ChatMediaStore media, IHubContext
         return RedirectToAction(nameof(My));
     }
 
-    // ---------------- Join-request workflow ----------------
-
-    // Students: sends a PENDING request that the group creator must approve.
-    // Admins: join immediately (no approval needed).
-    // Only possible for approved (public) groups.
+    
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> RequestJoin(int id)
     {
