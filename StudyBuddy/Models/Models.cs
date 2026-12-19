@@ -1,13 +1,16 @@
 ﻿using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
+using System.Text.RegularExpressions;
 namespace StudyBuddy.Models;
 
 public enum SessionKind { Online = 0, Physical = 1 }
 
-
+// Approved is deliberately 0 (the C# default). It matches the database default,
+// so rows that already exist when the column is added are treated as approved members.
 public enum MembershipStatus { Approved = 0, Pending = 1, Rejected = 2 }
 
-
+// Same idea for groups: Approved = 0 so groups that existed before this feature stay public.
+// New groups are explicitly set to Pending by the controller.
 public enum GroupApproval { Approved = 0, Pending = 1, Rejected = 2 }
 
 public static class Roles
@@ -16,14 +19,14 @@ public static class Roles
     public const string Admin = "Admin";
 }
 
-
+// Full names: letters (any language), spaces, apostrophes, hyphens and periods. No numbers or other symbols.
 public static class NamePattern
 {
     public const string Regex = @"^[\p{L}\p{M}][\p{L}\p{M} .'’\-]*\z";
     public const string Message = "Full name can only contain letters, spaces, apostrophes, hyphens and periods (no numbers).";
 }
 
-
+// Group Subject and Topic: letters (any language), numbers and spaces only. No special characters.
 public static class GroupTextPattern
 {
     public const string Regex = @"^[\p{L}\p{M}\p{Nd} ]+\z";
@@ -33,14 +36,14 @@ public static class GroupTextPattern
 public class User
 {
     public int Id { get; set; }
-    [MaxLength(100)] public string Name { get; set; } = "";       
-    [MaxLength(12)] public string Username { get; set; } = "";    
+    [MaxLength(100)] public string Name { get; set; } = "";       // Full Name (display name)
+    [MaxLength(12)] public string Username { get; set; } = "";    // unique (case-insensitive), stored exactly as typed, used to log in
     [MaxLength(200)] public string Email { get; set; } = "";
     [MaxLength(300)] public string Bio { get; set; } = "";
-    [MaxLength(10)] public string Role { get; set; } = Roles.User;   
+    [MaxLength(10)] public string Role { get; set; } = Roles.User;   // "User" or "Admin"
     public string PasswordHash { get; set; } = "";
 
-   
+    // Password reset: only a SHA-256 hash of the one-time token is stored, never the token itself
     [MaxLength(64)] public string? ResetTokenHash { get; set; }
     public DateTime? ResetTokenExpires { get; set; }
 }
@@ -73,7 +76,7 @@ public class GroupMember
     public int GroupId { get; set; }
     public int UserId { get; set; }
     public MembershipStatus Status { get; set; } = MembershipStatus.Approved;
-    public DateTime JoinedAt { get; set; } = DateTime.UtcNow;   
+    public DateTime JoinedAt { get; set; } = DateTime.UtcNow;   // request time while Pending, approval time once Approved
     public StudyGroup Group { get; set; } = null!;
     public User User { get; set; } = null!;
 }
@@ -83,20 +86,20 @@ public class ChatMessage
     public int Id { get; set; }
     public int GroupId { get; set; }
     public int UserId { get; set; }
-    [MaxLength(1000)] public string Content { get; set; } = "";   
+    [MaxLength(1000)] public string Content { get; set; } = "";   // the text, or the caption of a photo/video (may be empty for media)
     public DateTime SentAt { get; set; } = DateTime.UtcNow;
 
     // Optional photo/video. The file lives in App_Data/chat-uploads under this random stored name.
     [MaxLength(60)] public string? AttachmentPath { get; set; }
-    [MaxLength(10)] public string? AttachmentType { get; set; }          
-    [MaxLength(100)] public string? AttachmentName { get; set; }         
-    [MaxLength(50)] public string? AttachmentContentType { get; set; }   
+    [MaxLength(10)] public string? AttachmentType { get; set; }          // "image" or "video"
+    [MaxLength(100)] public string? AttachmentName { get; set; }         // original file name, for display only
+    [MaxLength(50)] public string? AttachmentContentType { get; set; }   // e.g. image/jpeg
 
     public StudyGroup Group { get; set; } = null!;
     public User User { get; set; } = null!;
 }
 
-
+// ---------------- View models ----------------
 public class RegisterVm
 {
     string _name = "";
@@ -169,9 +172,13 @@ public class GroupForm : IValidatableObject
     [DataType(DataType.Date)]
     public DateOnly? Date { get; set; }
 
-    [Required(ErrorMessage = "Time is required.")]
+    // The saved start time (24-hour). Validate() fills it in from TimeText + TimeAmPm when the form is posted.
     [DataType(DataType.Time)]
     public TimeOnly? Time { get; set; }
+
+    // What the user typed in the time box ("2:30") and the AM/PM choice, posted as plain text.
+    public string? TimeText { get; set; }
+    public string? TimeAmPm { get; set; }
 
     [StringLength(200, ErrorMessage = "Location can be at most 200 characters.")]
     public string Location { get => _location; set => _location = InputText.Clean(value); }
@@ -188,6 +195,24 @@ public class GroupForm : IValidatableObject
         if (SessionType == SessionKind.Physical && Location.Length == 0)
             yield return new ValidationResult("Location is required for a physical meetup.", new[] { nameof(Location) });
 
+        // Time: the typed 12-hour text + AM/PM is the source of truth, so the server never depends on the browser script
+        var typed = (TimeText ?? "").Trim();
+        if (typed.Length > 0)
+        {
+            if (TryParse12Hour(typed, TimeAmPm, out var parsed))
+                Time = parsed;
+            else
+            {
+                Time = null;
+                yield return new ValidationResult(
+                    "Enter a time like 2:30 (hours 1 to 12, minutes 00 to 59) and choose AM or PM.", new[] { nameof(Time) });
+            }
+        }
+        else if (Time is null)
+        {
+            yield return new ValidationResult("Time is required.", new[] { nameof(Time) });
+        }
+
         var now = DateTime.Now;
         if (Date is { } d)
         {
@@ -198,9 +223,29 @@ public class GroupForm : IValidatableObject
                 yield return new ValidationResult("That time has already passed today.", new[] { nameof(Time) });
         }
     }
+
+    // Accepts "2:30", "230", "1145" or "2" (meaning 2:00) plus AM or PM
+    static bool TryParse12Hour(string text, string? ampm, out TimeOnly time)
+    {
+        time = default;
+        var m = Regex.Match(text, @"^([0-9]{1,2})(?::?([0-9]{2}))?$");
+        if (!m.Success) return false;
+
+        var hour = int.Parse(m.Groups[1].Value);
+        var minute = m.Groups[2].Success ? int.Parse(m.Groups[2].Value) : 0;
+        if (hour < 1 || hour > 12 || minute > 59) return false;
+
+        bool pm;
+        if (string.Equals(ampm, "PM", StringComparison.OrdinalIgnoreCase)) pm = true;
+        else if (string.Equals(ampm, "AM", StringComparison.OrdinalIgnoreCase)) pm = false;
+        else return false;
+
+        time = new TimeOnly(hour % 12 + (pm ? 12 : 0), minute);   // 12 AM = 00:xx, 12 PM = 12:xx
+        return true;
+    }
 }
 
-
+// One chat message as the browser sees it. MediaUrl points at the members-only /Groups/Media/{id} action.
 public record MessageDto(
     int UserId, string Sender, string Content, DateTime SentAt,
     int Id = 0, string? MediaType = null, string? MediaUrl = null, string? MediaName = null);

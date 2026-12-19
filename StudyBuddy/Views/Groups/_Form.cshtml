@@ -1,11 +1,12 @@
 ﻿@model GroupForm
 @{
     var todayIso = DateTime.Today.ToString("yyyy-MM-dd");
+    var isPhysical = Model.SessionType == SessionKind.Physical;
 
-    
-    
-    var timeText = ""; var selAmPm = "AM";
-    if (Model.Time is { } tv)
+    // Time box + AM/PM: what the user typed (form re-shown after an error), otherwise the saved time (edit page)
+    var timeText = Model.TimeText ?? "";
+    var selAmPm = string.Equals(Model.TimeAmPm, "PM", StringComparison.OrdinalIgnoreCase) ? "PM" : "AM";
+    if (string.IsNullOrWhiteSpace(timeText) && Model.Time is { } tv)
     {
         var h12 = tv.Hour % 12 == 0 ? 12 : tv.Hour % 12;
         timeText = $"{h12}:{tv.Minute:00}";
@@ -49,7 +50,9 @@
     <div class="row g-3 mb-3">
         <div class="col-sm-6">
             <label asp-for="Date" class="form-label"></label>
-            <input asp-for="Date" type="date" asp-format="{0:yyyy-MM-dd}" class="form-control" required min="@todayIso" data-min-today />
+            <input asp-for="Date" type="date" asp-format="{0:yyyy-MM-dd}" class="form-control" required min="@todayIso"
+                   data-min-today data-picker-only style="cursor:pointer" autocomplete="off" />
+            <div class="form-text">Pick a date from the calendar.</div>
             <span asp-validation-for="Date" class="text-danger small"></span>
         </div>
 
@@ -57,21 +60,20 @@
             <label class="form-label" for="timeText">Time</label>
             <div class="input-group">
                 <span class="input-group-text"><i class="bi bi-clock"></i></span>
-                <input id="timeText" type="text" inputmode="numeric" class="form-control" placeholder="e.g. 2:30"
+                <input id="timeText" name="TimeText" type="text" inputmode="numeric" class="form-control" placeholder="e.g. 2:30"
                        maxlength="5" autocomplete="off" required value="@timeText" aria-label="Time (hours 1 to 12, minutes 00 to 59)" />
-                <select id="timeAmPm" class="form-select" style="flex:0 0 auto;width:5.5rem" aria-label="AM or PM">
+                <select id="timeAmPm" name="TimeAmPm" class="form-select" style="flex:0 0 auto;width:5.5rem" aria-label="AM or PM">
                     <option value="AM" selected="@(selAmPm == "AM")">AM</option>
                     <option value="PM" selected="@(selAmPm == "PM")">PM</option>
                 </select>
             </div>
             <div class="form-text">Hours 1–12, minutes 00–59.</div>
-            @* The only time field that is posted: 24-hour "HH:mm", filled in by the script below *@
-            <input asp-for="Time" type="hidden" asp-format="{0:HH:mm}" />
             <span asp-validation-for="Time" class="text-danger small"></span>
         </div>
     </div>
 
-    <div class="mb-3" id="locationWrap">
+    @* Location is only for Physical Meetups. The server renders it hidden for Online groups; the script below toggles it. *@
+    <div class="mb-3 @(isPhysical ? "" : "d-none")" id="locationWrap">
         <label asp-for="Location" class="form-label"></label>
         <input asp-for="Location" class="form-control" placeholder="e.g. Main Library, Room 204" maxlength="200" data-trim />
         <span asp-validation-for="Location" class="text-danger small"></span>
@@ -92,120 +94,122 @@
 
 <script>
     (function () {
-      
-      const BAD = /[^\p{L}\p{M}\p{Nd} ]/gu;
-      document.querySelectorAll('input[data-alnum]').forEach(i => {
-        const warn = document.getElementById(i.dataset.warn);
-        let timer = null;
-        i.addEventListener('input', () => {
-          const stripped = i.value.replace(BAD, '');              
-          const v = stripped.replace(/ {2,}/g, ' ');              
-          if (v !== i.value) i.value = v;
-          if (warn && stripped !== (i.value + '').length && stripped.length !== undefined) { /* see below */ }
-        });
-        // show the warning only when a special character was actually removed
-        i.addEventListener('beforeinput', e => {
-          if (e.data && BAD.test(e.data)) {
-            BAD.lastIndex = 0;
-            if (warn) {
+      const $ = id => document.getElementById(id);
+      const pad = n => String(n).padStart(2, '0');
+
+      // Each part is wrapped on its own, so one failure can never stop the others.
+
+      // ---- Location only for Physical Meetup ----
+      try {
+        const physical = $('st-physical'), wrap = $('locationWrap'), loc = $('Location');
+        const syncType = () => {
+          const on = physical.checked;
+          wrap.classList.toggle('d-none', !on);
+          loc.required = on;
+          loc.disabled = !on;     // a disabled box is not posted, so Online groups never carry a location
+        };
+        document.querySelectorAll('input[name=SessionType]').forEach(r => r.addEventListener('change', syncType));
+        syncType();
+      } catch (e) { console.error('Location toggle failed', e); }
+
+      // ---- Subject / Topic: letters, numbers and spaces only (typing and pasting) ----
+      try {
+        const BAD = /[^\p{L}\p{M}\p{Nd} ]/gu;
+        document.querySelectorAll('input[data-alnum]').forEach(i => {
+          const warn = $(i.dataset.warn);
+          let timer = null;
+          i.addEventListener('input', () => {
+            const stripped = i.value.replace(BAD, '');          // remove special characters
+            const v = stripped.replace(/ {2,}/g, ' ');          // and collapse repeated spaces
+            const hadSpecial = stripped !== i.value;
+            if (v !== i.value) i.value = v;
+            if (hadSpecial && warn) {                           // warn only when a special character was removed
               warn.classList.remove('d-none');
               clearTimeout(timer);
               timer = setTimeout(() => warn.classList.add('d-none'), 3000);
             }
-          }
-          BAD.lastIndex = 0;
+          });
         });
-        i.addEventListener('paste', () => {
-          setTimeout(() => {
-            if (warn && i.dataset.pasted !== '1') { /* handled by the input listener */ }
-          }, 0);
-        });
-      });
+      } catch (e) { console.error('Subject/Topic filter failed', e); }
 
       // ---- Description: 50 character counter ----
-      const desc = document.getElementById('Description');
-      const count = document.getElementById('descCount');
-      if (desc && count) {
+      try {
+        const desc = $('Description'), count = $('descCount');
         const upd = () => { count.textContent = desc.value.length; count.parentElement.classList.toggle('text-danger', desc.value.length > 50); };
         desc.addEventListener('input', upd);
         upd();
-      }
+      } catch (e) { console.error('Description counter failed', e); }
 
-      // ---- Location only for Physical Meetup ----
-      const physical = document.getElementById('st-physical');
-      const wrap = document.getElementById('locationWrap');
-      const loc = document.getElementById('Location');
-      function syncType() {
-        const on = physical.checked;
-        wrap.classList.toggle('d-none', !on);
-        loc.required = on;
-        loc.disabled = !on;
-      }
-      document.querySelectorAll('input[name=SessionType]').forEach(r => r.addEventListener('change', syncType));
-      syncType();
+      // ---- Date: pick from the calendar only (no typing, including the year) ----
+      const date = $('Date');
+      try {
+        const openPicker = () => { try { date.showPicker(); } catch (_) { /* the calendar icon still works */ } };
+        date.addEventListener('click', openPicker);
+        date.addEventListener('keydown', e => {
+          const k = e.key;
+          if (k === 'Tab' || e.ctrlKey || e.metaKey || e.altKey) return;   // keep Tab and shortcuts working
+          if (k === 'Enter' || k === ' ' || k === 'ArrowDown') { e.preventDefault(); openPicker(); return; }
+          if (k.length === 1 || k.startsWith('Arrow') || k === 'Backspace' || k === 'Delete') e.preventDefault();
+        });
+        ['paste', 'cut', 'drop'].forEach(t => date.addEventListener(t, e => e.preventDefault()));
+      } catch (e) { console.error('Date picker lock failed', e); }
 
-      // ---- 12-hour typed time + AM/PM  ->  hidden 24-hour "HH:mm" ----
-      const date = document.getElementById('Date');
-      const timeText = document.getElementById('timeText');
-      const ampm = document.getElementById('timeAmPm');
-      const hidden = document.getElementById('Time');
-      const pad = n => String(n).padStart(2, '0');
-      const TIME_RE = /^(0?[1-9]|1[0-2]):([0-5]\d)$/;   // hours 1-12, minutes 00-59
+      // ---- Time: typed 12-hour time + AM/PM. The server reads both boxes directly; this only helps while typing. ----
+      try {
+        const timeText = $('timeText'), ampm = $('timeAmPm');
+        const TIME_RE = /^(0?[1-9]|1[0-2]):([0-5][0-9])$/;   // hours 1-12, minutes 00-59
 
-      const todayStr = () => { const n = new Date(); return `${n.getFullYear()}-${pad(n.getMonth() + 1)}-${pad(n.getDate())}`; };
-      const nowMinutes = () => { const n = new Date(); return n.getHours() * 60 + n.getMinutes(); };
+        const todayStr = () => { const n = new Date(); return `${n.getFullYear()}-${pad(n.getMonth() + 1)}-${pad(n.getDate())}`; };
+        const nowMinutes = () => { const n = new Date(); return n.getHours() * 60 + n.getMinutes(); };
 
-      
-      function clean(v) {
-        v = v.replace(/[^0-9:]/g, '');
-        const i = v.indexOf(':');
-        if (i >= 0) v = v.slice(0, i + 1) + v.slice(i + 1).replace(/:/g, '');
-        return v.slice(0, 5);
-      }
+        // Allow only digits and a single colon (typing and pasting), max 5 characters
+        const clean = v => {
+          v = v.replace(/[^0-9:]/g, '');
+          const i = v.indexOf(':');
+          if (i >= 0) v = v.slice(0, i + 1) + v.slice(i + 1).replace(/:/g, '');
+          return v.slice(0, 5);
+        };
 
-      // "2" -> "2:00", "230" -> "2:30", "1145" -> "11:45", "02:30" -> "2:30"
-      function normalize(v) {
-        v = v.trim();
-        if (/^\d{1,2}$/.test(v)) v += ':00';
-        else { const m = /^(\d{1,2})(\d{2})$/.exec(v); if (m) v = m[1] + ':' + m[2]; }
-        const m = TIME_RE.exec(v);
-        return m ? parseInt(m[1], 10) + ':' + m[2] : v;
-      }
+        // "2" -> "2:00", "230" -> "2:30", "1145" -> "11:45", "02:30" -> "2:30"
+        const normalize = v => {
+          v = v.trim();
+          if (/^[0-9]{1,2}$/.test(v)) v += ':00';
+          else { const m = /^([0-9]{1,2})([0-9]{2})$/.exec(v); if (m) v = m[1] + ':' + m[2]; }
+          const m = TIME_RE.exec(v);
+          return m ? parseInt(m[1], 10) + ':' + m[2] : v;
+        };
 
-      // Writes the hidden 24-hour value; returns minutes since midnight, or null if the text isn't a valid time
-      function combine() {
-        const m = TIME_RE.exec(timeText.value.trim());
-        if (!m) { hidden.value = ''; return null; }
-        let h = parseInt(m[1], 10) % 12;                 // 12 AM -> 0
-        if (ampm.value === 'PM') h += 12;                // 12 PM -> 12, 2 PM -> 14
-        hidden.value = pad(h) + ':' + m[2];
-        return h * 60 + parseInt(m[2], 10);
-      }
+        // Minutes since midnight for the typed time, or null if it isn't a valid time yet
+        const minutesOf = () => {
+          const m = TIME_RE.exec(timeText.value.trim());
+          if (!m) return null;
+          let h = parseInt(m[1], 10) % 12;                   // 12 AM -> 0
+          if (ampm.value === 'PM') h += 12;                  // 12 PM -> 12, 2 PM -> 14
+          return h * 60 + parseInt(m[2], 10);
+        };
 
-      function validate() {
-        const mins = combine();
-        let msg = '';
-        if (timeText.value.trim() !== '') {
-          if (mins === null) msg = 'Enter a time like 2:30 (hours 1 to 12, minutes 00 to 59).';
-          else if (date.value === todayStr() && mins < nowMinutes()) msg = 'That time has already passed today.';
-        }
-        timeText.setCustomValidity(msg);   // empty + required is handled by the browser's own "required" message
-      }
+        const validate = () => {
+          const mins = minutesOf();
+          let msg = '';
+          if (timeText.value.trim() !== '') {
+            if (mins === null) msg = 'Enter a time like 2:30 (hours 1 to 12, minutes 00 to 59).';
+            else if (date && date.value === todayStr() && mins < nowMinutes()) msg = 'That time has already passed today.';
+          }
+          timeText.setCustomValidity(msg);   // empty + required is handled by the browser's own "required" message
+        };
 
-      // Block letters and other characters as they are typed...
-      timeText.addEventListener('beforeinput', e => { if (e.data && /[^0-9:]/.test(e.data)) e.preventDefault(); });
-      // ...and clean anything that still gets in (paste, drag and drop)
-      timeText.addEventListener('input', () => {
-        const c = clean(timeText.value);
-        if (c !== timeText.value) timeText.value = c;
+        timeText.addEventListener('beforeinput', e => { if (e.data && /[^0-9:]/.test(e.data)) e.preventDefault(); });
+        timeText.addEventListener('input', () => {
+          const c = clean(timeText.value);
+          if (c !== timeText.value) timeText.value = c;
+          validate();
+        });
+        timeText.addEventListener('blur', () => { timeText.value = normalize(timeText.value); validate(); });
+        ampm.addEventListener('change', validate);
+        if (date) date.addEventListener('change', validate);
         validate();
-      });
-      timeText.addEventListener('blur', () => { timeText.value = normalize(timeText.value); validate(); });
-      ampm.addEventListener('change', validate);
-      date.addEventListener('change', validate);
-      validate();   // fills the hidden field on load (edit page and validation re-display)
 
-      // Final guard: make sure the hidden value is current right before the form posts
-      timeText.form.addEventListener('submit', () => { timeText.value = normalize(timeText.value); validate(); }, true);
+        timeText.form.addEventListener('submit', () => { timeText.value = normalize(timeText.value); validate(); }, true);
+      } catch (e) { console.error('Time input failed', e); }
     })();
 </script>
