@@ -2,7 +2,7 @@
 @{
     ViewData["Title"] = "Edit Group";
     int? gid = ViewBag.Id;
-    bool live = (ViewBag.Live as bool?) == true;   // the group is currently public
+    bool live = (ViewBag.Live as bool?) == true;
     var back = gid == null ? Url.Action("Index", "Groups") : Url.Action("Details", "Groups", new { id = gid });
 }
 <div class="row justify-content-center">
@@ -15,8 +15,8 @@
                 <i class="bi bi-info-circle mt-1"></i>
                 <div>
                     <strong>This group is public.</strong>
-                    If you change anything, it goes back to an Admin for approval. Until then it is hidden from All Groups and its chat is paused.
-                    Saving without any changes keeps it live.
+                    If you change anything except the member limit, it goes back to an Admin for approval. Until then it is hidden from All Groups and its chat is paused.
+                    Saving without any changes, or changing only the member limit, keeps it live.
                 </div>
             </div>
         }

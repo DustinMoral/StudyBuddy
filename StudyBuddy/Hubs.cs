@@ -3,16 +3,20 @@ using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using StudyBuddy.Data;
 using StudyBuddy.Models;
+using StudyBuddy.Services;
 namespace StudyBuddy.Hubs;
 
 [Authorize]
-public class ChatHub(AppDbContext db) : Hub
+public class ChatHub(AppDbContext db, ChatMediaStore media) : Hub
 {
     int Uid => int.Parse(Context.UserIdentifier!);
 
     
     async Task EnsureCanChat(int groupId)
     {
+        if (await db.Users.AnyAsync(u => u.Id == Uid && u.IsSuspended))
+            throw new HubException("Your account is suspended.");
+
         var g = await db.Groups.Where(x => x.Id == groupId)
             .Select(x => new { x.CreatorId, x.ApprovalStatus }).FirstOrDefaultAsync();
         if (g == null) throw new HubException("This group no longer exists.");
@@ -27,6 +31,26 @@ public class ChatHub(AppDbContext db) : Hub
     {
         await EnsureCanChat(groupId);
         await Groups.AddToGroupAsync(Context.ConnectionId, $"g{groupId}");
+    }
+
+    public async Task DeleteMessage(int groupId, int messageId)
+    {
+        await EnsureCanChat(groupId);
+
+        var msg = await db.Messages.FirstOrDefaultAsync(m => m.Id == messageId && m.GroupId == groupId);
+        if (msg == null) throw new HubException("That message no longer exists.");
+
+        var isCreator = await db.Groups.AnyAsync(g => g.Id == groupId && g.CreatorId == Uid);
+        var isAdmin = await db.Users.AnyAsync(u => u.Id == Uid && u.Role == Roles.Admin);
+        if (msg.UserId != Uid && !isCreator && !isAdmin)
+            throw new HubException("You can only delete your own messages.");
+
+        var file = msg.AttachmentPath;
+        db.Messages.Remove(msg);
+        await db.SaveChangesAsync();
+        media.Delete(new[] { file });
+
+        await Clients.Group($"g{groupId}").SendAsync("MessageDeleted", messageId);
     }
 
     public async Task SendMessage(int groupId, string text)

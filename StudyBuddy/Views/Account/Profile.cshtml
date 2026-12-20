@@ -4,7 +4,7 @@
     var back = Url.Action("Index", "Groups");
     int joined = ViewBag.Joined;
     int created = ViewBag.Created;
-    var initial = Model.Name.Length > 0 ? char.ToUpperInvariant(Model.Name[0]).ToString() : "?";
+    var avatarVm = new AvatarVm(Model.Id, Model.Name, Model.AvatarPath, "lg");
 }
 <div class="row justify-content-center">
     <div class="col-lg-7 fade-in">
@@ -12,7 +12,7 @@
         <div class="card shadow-sm">
             <div class="card-body p-4">
                 <div class="d-flex align-items-center gap-3 mb-4">
-                    <div class="avatar">@initial</div>
+                    <partial name="_Avatar" model="avatarVm" />
                     <div class="min-w-0">
                         <h3 class="mb-0 text-break">@Model.Name</h3>
                         <div class="text-muted text-break"><i class="bi bi-envelope"></i> @Model.Email</div>

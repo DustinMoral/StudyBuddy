@@ -1,0 +1,14 @@
+﻿@model AvatarVm
+@{
+    var size = string.IsNullOrEmpty(Model.Size) ? "md" : Model.Size;
+    var cls = "sb-avatar sb-avatar-" + size;
+    var initial = string.IsNullOrWhiteSpace(Model.Name) ? "?" : char.ToUpperInvariant(Model.Name.Trim()[0]).ToString();
+}
+@if (!string.IsNullOrEmpty(Model.AvatarPath))
+{
+    <img class="@cls" src="@Url.Action("Avatar", "Account", new { id = Model.UserId, v = Model.AvatarPath })" alt="" loading="lazy" />
+}
+else
+{
+    <span class="@cls sb-avatar-initial" aria-hidden="true">@initial</span>
+}

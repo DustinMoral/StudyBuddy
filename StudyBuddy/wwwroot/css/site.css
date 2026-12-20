@@ -29,7 +29,6 @@
     --bs-code-color: #7a4a22;
 }
 
-/* ---------- Base ---------- */
 body.sb-body {
     background: linear-gradient(180deg, #fbf6ea 0%, #f4ead2 100%) fixed;
     color: var(--sb-espresso);
@@ -55,13 +54,11 @@ h1, h2, h3, h4, h5, h6, .navbar-brand, .card-title {
     color: var(--sb-bark) !important;
 }
 
-/* Content sits above the decorative layer */
 .sb-nav, main, .alert {
     position: relative;
     z-index: 1;
 }
 
-/* ---------- Floating study decorations ---------- */
 .sb-float {
     position: fixed;
     inset: 0;
@@ -187,7 +184,6 @@ h1, h2, h3, h4, h5, h6, .navbar-brand, .card-title {
     }
 }
 
-/* ---------- Navbar ---------- */
 .navbar.sb-nav {
     background: var(--sb-espresso);
     border-bottom: 3px solid var(--sb-khaki);
@@ -235,7 +231,6 @@ h1, h2, h3, h4, h5, h6, .navbar-brand, .card-title {
     --bs-btn-active-color: var(--sb-espresso);
 }
 
-/* ---------- Buttons ---------- */
 .btn {
     border-radius: .5rem;
     transition: background-color .2s ease, border-color .2s ease, color .2s ease, transform .15s ease, box-shadow .2s ease;
@@ -322,7 +317,6 @@ h1, h2, h3, h4, h5, h6, .navbar-brand, .card-title {
     --bs-btn-hover-color: #3b2a20;
 }
 
-/* ---------- Back button ---------- */
 .page-nav {
     margin-bottom: 1rem;
 }
@@ -351,7 +345,6 @@ h1, h2, h3, h4, h5, h6, .navbar-brand, .card-title {
         transform: translateX(-3px);
     }
 
-/* ---------- Cards, lists ---------- */
 .card {
     --bs-card-bg: var(--sb-paper);
     --bs-card-border-color: var(--sb-sand-deep);
@@ -385,7 +378,6 @@ h1, h2, h3, h4, h5, h6, .navbar-brand, .card-title {
         box-shadow: 0 .6rem 1.2rem rgba(59, 42, 32, .16) !important;
     }
 
-/* ---------- Forms ---------- */
 .form-control {
     background-color: var(--sb-paper);
     color: var(--sb-espresso);
@@ -408,7 +400,6 @@ h1, h2, h3, h4, h5, h6, .navbar-brand, .card-title {
     color: var(--sb-espresso-2);
 }
 
-/* ---------- Alerts ---------- */
 .alert-success {
     --bs-alert-color: #34401a;
     --bs-alert-bg: #e8efcf;
@@ -427,7 +418,6 @@ h1, h2, h3, h4, h5, h6, .navbar-brand, .card-title {
     --bs-alert-border-color: #d8c3a0;
 }
 
-/* ---------- Badges ---------- */
 .badge {
     font-weight: 600;
 }
@@ -454,7 +444,6 @@ h1, h2, h3, h4, h5, h6, .navbar-brand, .card-title {
     color: #fbf0d5;
 }
 
-/* ---------- Motion: fade-ins, live dot ---------- */
 @keyframes fadeUp {
     from {
         opacity: 0;
@@ -539,7 +528,6 @@ h1, h2, h3, h4, h5, h6, .navbar-brand, .card-title {
         background: #fff7e0;
     }
 
-/* ---------- Chat ---------- */
 .chat-box {
     background: #f8f1de;
     height: 60vh;
@@ -596,7 +584,6 @@ h1, h2, h3, h4, h5, h6, .navbar-brand, .card-title {
     color: var(--sb-bark);
 }
 
-/* ---------- Reduced motion ---------- */
 @media (prefers-reduced-motion: reduce) {
     .fade-in, .fade-item, .card-hover, .live-dot::after, .sb-float i, .btn-back i {
         animation: none !important;

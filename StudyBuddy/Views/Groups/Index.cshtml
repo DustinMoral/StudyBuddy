@@ -4,9 +4,18 @@
     var subjects = (ViewBag.Subjects as List<string>) ?? new List<string>();
     string q = ViewBag.Q;
     string subject = ViewBag.Subject;
+    string type = ViewBag.Type;
+    string period = ViewBag.Period;
+    bool onlyOpen = ViewBag.Open == true;
+    int page = ViewBag.Page;
+    int pages = ViewBag.Pages;
+    int filteredCount = ViewBag.FilteredCount;
     int total = ViewBag.Total;
     int requestsForMe = ViewBag.RequestsForMe;
-    bool filtered = !string.IsNullOrEmpty(q) || !string.IsNullOrEmpty(subject);
+    bool filtered = !string.IsNullOrEmpty(q) || !string.IsNullOrEmpty(subject) || !string.IsNullOrEmpty(type)
+                    || !string.IsNullOrEmpty(period) || onlyOpen;
+
+    string PageUrl(int p) => Url.Action("Index", "Groups", new { q, subject, type, period, open = onlyOpen ? "1" : null, page = p })!;
 
     var empty = total == 0
       ? new EmptyStateVm
@@ -21,7 +30,7 @@
       {
           Icon = "bi-search",
           Title = "No groups match your search",
-          Text = "Try a different keyword or choose another subject.",
+          Text = "Try a different keyword or change the filters.",
           ActionText = "Clear filters",
           ActionUrl = Url.Action("Index", "Groups"),
           SecondaryText = "Create a group",
@@ -46,14 +55,14 @@
 {
     <form method="get" asp-action="Index" class="filter-bar mb-3 fade-in" role="search">
         <div class="row g-2 align-items-center">
-            <div class="col-md-5">
+            <div class="col-lg-4">
                 <label for="q" class="visually-hidden">Search groups</label>
                 <div class="input-group">
                     <span class="input-group-text"><i class="bi bi-search"></i></span>
                     <input id="q" name="q" value="@q" maxlength="100" class="form-control" placeholder="Search subject, topic or location" />
                 </div>
             </div>
-            <div class="col-md-4">
+            <div class="col-6 col-lg-2">
                 <label for="subject" class="visually-hidden">Filter by subject</label>
                 <select id="subject" name="subject" class="form-select" onchange="this.form.submit()">
                     <option value="">All subjects</option>
@@ -63,15 +72,37 @@
                     }
                 </select>
             </div>
-            <div class="col-md-3 d-flex gap-2">
+            <div class="col-6 col-lg-2">
+                <label for="type" class="visually-hidden">Filter by session type</label>
+                <select id="type" name="type" class="form-select" onchange="this.form.submit()">
+                    <option value="">Online and physical</option>
+                    <option value="Online" selected="@(type == "Online")">Online only</option>
+                    <option value="Physical" selected="@(type == "Physical")">Physical meetup only</option>
+                </select>
+            </div>
+            <div class="col-6 col-lg-2">
+                <label for="period" class="visually-hidden">Filter by date</label>
+                <select id="period" name="period" class="form-select" onchange="this.form.submit()">
+                    <option value="">Any date</option>
+                    <option value="upcoming" selected="@(period == "upcoming")">Upcoming</option>
+                    <option value="today" selected="@(period == "today")">Today</option>
+                    <option value="week" selected="@(period == "week")">Next 7 days</option>
+                    <option value="past" selected="@(period == "past")">Past</option>
+                </select>
+            </div>
+            <div class="col-6 col-lg-2 d-flex gap-2">
                 <button class="btn btn-primary flex-fill"><i class="bi bi-search"></i> Search</button>
                 <a asp-action="Index" class="btn btn-outline-secondary">Clear</a>
             </div>
         </div>
+        <div class="form-check mt-2">
+            <input class="form-check-input" type="checkbox" id="open" name="open" value="1" checked="@onlyOpen" onchange="this.form.submit()" />
+            <label class="form-check-label small" for="open">Only show groups that still have open spots</label>
+        </div>
     </form>
     @if (filtered)
     {
-        <p class="small text-muted mb-3">Showing @Model.Count of @total group(s)</p>
+        <p class="small text-muted mb-3">Found @filteredCount of @total group(s)</p>
     }
 }
 
@@ -85,4 +116,32 @@ else
     <partial name="_Card" model="g" />
 }
 </div>
+
+    if (pages > 1)
+    {
+        var shown = Enumerable.Range(1, pages).Where(p => p == 1 || p == pages || Math.Abs(p - page) <= 2).ToList();
+        var last = 0;
+        <nav aria-label="Group pages" class="mt-4 d-flex flex-column align-items-center gap-2">
+            <ul class="pagination mb-0 flex-wrap justify-content-center">
+                <li class="page-item @(page <= 1 ? "disabled" : "")">
+                    <a class="page-link" href="@PageUrl(page - 1)" aria-label="Previous page">Previous</a>
+                </li>
+                @foreach (var p in shown)
+                {
+                    if (p - last > 1)
+                    {
+                        <li class="page-item disabled"><span class="page-link">…</span></li>
+                    }
+                    <li class="page-item @(p == page ? "active" : "")">
+                        <a class="page-link" href="@PageUrl(p)" aria-current="@(p == page ? "page" : null)">@p</a>
+                    </li>
+                    last = p;
+                }
+                <li class="page-item @(page >= pages ? "disabled" : "")">
+                    <a class="page-link" href="@PageUrl(page + 1)" aria-label="Next page">Next</a>
+                </li>
+            </ul>
+            <div class="small text-muted">Page @(page) of @pages</div>
+        </nav>
+    }
 }

@@ -15,6 +15,13 @@ public class GroupsController(AppDbContext db, ChatMediaStore media, IHubContext
     int Uid => int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
     IQueryable<StudyGroup> Query() => db.Groups.Include(g => g.Creator).Include(g => g.Members);
 
+    const int PageSize = 9;
+    const int ChatPageSize = 100;
+    const int OlderPageSize = 50;
+
+    Task<int> ApprovedCount(int gid) =>
+        db.Members.CountAsync(m => m.GroupId == gid && m.Status == MembershipStatus.Approved);
+
     
     async Task<bool> CanAccess(int gid) =>
         await db.Members.AnyAsync(m => m.GroupId == gid && m.UserId == Uid && m.Status == MembershipStatus.Approved)
@@ -27,7 +34,7 @@ public class GroupsController(AppDbContext db, ChatMediaStore media, IHubContext
         ViewBag.MyIds = rows.Where(r => r.Status == MembershipStatus.Approved).Select(r => r.GroupId).ToHashSet();
         ViewBag.PendingIds = rows.Where(r => r.Status == MembershipStatus.Pending).Select(r => r.GroupId).ToHashSet();
         ViewBag.Uid = Uid;
-        ViewBag.IsAdmin = User.IsInRole(Roles.Admin);   // admins join groups directly (no creator approval)
+        ViewBag.IsAdmin = User.IsInRole(Roles.Admin);
         ViewBag.RequestsForMe = await db.Members.CountAsync(m => m.Status == MembershipStatus.Pending && m.Group.CreatorId == Uid);
     }
 
@@ -38,8 +45,9 @@ public class GroupsController(AppDbContext db, ChatMediaStore media, IHubContext
         g.SessionType = f.SessionType;
         g.Date = f.Date!.Value;
         g.Time = f.Time!.Value;
-        g.Location = f.SessionType == SessionKind.Physical ? f.Location : null;   // Online groups never keep a location
+        g.Location = f.SessionType == SessionKind.Physical ? f.Location : null;
         g.Description = f.Description;
+        g.MaxMembers = f.MaxMembers;
     }
 
     
@@ -57,10 +65,13 @@ public class GroupsController(AppDbContext db, ChatMediaStore media, IHubContext
         m.AttachmentName);
 
     
-    public async Task<IActionResult> Index(string? q, string? subject)
+    public async Task<IActionResult> Index(string? q, string? subject, string? type, string? period, string? open, int page = 1)
     {
         q = q?.Trim();
         subject = subject?.Trim();
+        type = type == "Online" || type == "Physical" ? type : "";
+        period = period is "upcoming" or "today" or "week" or "past" ? period : "";
+        var onlyOpen = open == "1";
 
         var query = Query().Where(g => g.ApprovalStatus == GroupApproval.Approved);
         if (!string.IsNullOrEmpty(q))
@@ -73,13 +84,39 @@ public class GroupsController(AppDbContext db, ChatMediaStore media, IHubContext
         }
         if (!string.IsNullOrEmpty(subject)) query = query.Where(g => g.Subject == subject);
 
+        if (type == "Online") query = query.Where(g => g.SessionType == SessionKind.Online);
+        else if (type == "Physical") query = query.Where(g => g.SessionType == SessionKind.Physical);
+
+        var today = DateOnly.FromDateTime(DateTime.Now);
+        var weekEnd = today.AddDays(6);
+        switch (period)
+        {
+            case "upcoming": query = query.Where(g => g.Date >= today); break;
+            case "today": query = query.Where(g => g.Date == today); break;
+            case "week": query = query.Where(g => g.Date >= today && g.Date <= weekEnd); break;
+            case "past": query = query.Where(g => g.Date < today); break;
+        }
+
+        if (onlyOpen)
+            query = query.Where(g => g.Members.Count(m => m.Status == MembershipStatus.Approved) < g.MaxMembers);
+
+        var filteredCount = await query.CountAsync();
+        var pages = Math.Max(1, (int)Math.Ceiling(filteredCount / (double)PageSize));
+        page = Math.Clamp(page, 1, pages);
+
         await LoadMine();
         ViewBag.Q = q ?? "";
         ViewBag.Subject = subject ?? "";
+        ViewBag.Type = type;
+        ViewBag.Period = period;
+        ViewBag.Open = onlyOpen;
+        ViewBag.Page = page;
+        ViewBag.Pages = pages;
+        ViewBag.FilteredCount = filteredCount;
         ViewBag.Subjects = await db.Groups.Where(g => g.ApprovalStatus == GroupApproval.Approved)
             .Select(g => g.Subject).Distinct().OrderBy(s => s).ToListAsync();
         ViewBag.Total = await db.Groups.CountAsync(g => g.ApprovalStatus == GroupApproval.Approved);
-        return View(await query.OrderByDescending(g => g.Id).ToListAsync());
+        return View(await query.OrderByDescending(g => g.Id).Skip((page - 1) * PageSize).Take(PageSize).ToListAsync());
     }
 
     public async Task<IActionResult> My()
@@ -93,11 +130,10 @@ public class GroupsController(AppDbContext db, ChatMediaStore media, IHubContext
             .OrderByDescending(g => g.Id).ToListAsync();
 
         var live = mine.Where(g => g.ApprovalStatus == GroupApproval.Approved).ToList();
-        ViewBag.Requested = live.Where(g => pending.Contains(g.Id)).ToList();                                     // waiting for the creator
-        // Waiting for an Admin: new groups AND groups sent back after an edit (shown to the creator and to its approved members)
+        ViewBag.Requested = live.Where(g => pending.Contains(g.Id)).ToList();
         ViewBag.AwaitingAdmin = mine.Where(g => g.ApprovalStatus == GroupApproval.Pending && approved.Contains(g.Id)).ToList();
         ViewBag.RejectedGroups = mine.Where(g => g.CreatorId == Uid && g.ApprovalStatus == GroupApproval.Rejected).ToList();
-        return View(live.Where(g => approved.Contains(g.Id)).ToList());                                            // joined and public
+        return View(live.Where(g => approved.Contains(g.Id)).ToList());
     }
 
     public async Task<IActionResult> Details(int id)
@@ -110,13 +146,12 @@ public class GroupsController(AppDbContext db, ChatMediaStore media, IHubContext
         var admin = User.IsInRole(Roles.Admin);
         var approvedMember = me?.Status == MembershipStatus.Approved;
 
-        // Pending / rejected groups are hidden from everyone except the creator, Admins and the group's own members
         if (g.ApprovalStatus != GroupApproval.Approved && !owner && !admin && !approvedMember) return NotFound();
 
         ViewBag.IsOwner = owner;
         ViewBag.IsAdmin = admin;
         ViewBag.IsMember = owner || approvedMember;
-        ViewBag.MyStatus = owner ? "Approved" : (me?.Status.ToString() ?? "None");   // Approved | Pending | Rejected | None
+        ViewBag.MyStatus = owner ? "Approved" : (me?.Status.ToString() ?? "None");
         return View(g);
     }
 
@@ -126,12 +161,15 @@ public class GroupsController(AppDbContext db, ChatMediaStore media, IHubContext
     public async Task<IActionResult> Create(GroupForm f)
     {
         if (!ModelState.IsValid) return View(f);
-        var g = new StudyGroup { CreatorId = Uid, ApprovalStatus = GroupApproval.Pending };   // must be approved by an Admin first
+        var isAdmin = User.IsInRole(Roles.Admin);
+        var g = new StudyGroup { CreatorId = Uid, ApprovalStatus = isAdmin ? GroupApproval.Approved : GroupApproval.Pending };
         Apply(g, f);
-        g.Members.Add(new GroupMember { UserId = Uid, Status = MembershipStatus.Approved });   // creator is auto-approved
+        g.Members.Add(new GroupMember { UserId = Uid, Status = MembershipStatus.Approved });
         db.Groups.Add(g);
         await db.SaveChangesAsync();
-        TempData["Success"] = "Your group was submitted. It will appear publicly once an Admin approves it.";
+        TempData["Success"] = isAdmin
+            ? "Your group was created and is now public."
+            : "Your group was submitted. It will appear publicly once an Admin approves it.";
         return RedirectToAction(nameof(My));
     }
 
@@ -142,7 +180,8 @@ public class GroupsController(AppDbContext db, ChatMediaStore media, IHubContext
         if (g == null) return NotFound();
         if (g.CreatorId != Uid) return Denied(id);
         ViewBag.Id = id;
-        ViewBag.Live = g.ApprovalStatus == GroupApproval.Approved;   // the page warns that changes need re-approval
+        ViewBag.Live = g.ApprovalStatus == GroupApproval.Approved && !User.IsInRole(Roles.Admin);
+        ViewBag.CurrentMembers = await ApprovedCount(id);
         return View(new GroupForm
         {
             Subject = g.Subject,
@@ -151,7 +190,8 @@ public class GroupsController(AppDbContext db, ChatMediaStore media, IHubContext
             Date = g.Date,
             Time = g.Time,
             Location = g.Location ?? "",
-            Description = g.Description
+            Description = g.Description,
+            MaxMembers = g.MaxMembers
         });
     }
 
@@ -161,10 +201,16 @@ public class GroupsController(AppDbContext db, ChatMediaStore media, IHubContext
         var g = await db.Groups.FindAsync(id);
         if (g == null) return NotFound();
         if (g.CreatorId != Uid) return Denied(id);
+
+        var current = await ApprovedCount(id);
+        if (f.MaxMembers < current)
+            ModelState.AddModelError(nameof(f.MaxMembers), $"This group already has {current} members, so the limit can't be lower than {current}.");
+
         if (!ModelState.IsValid)
         {
             ViewBag.Id = id;
-            ViewBag.Live = g.ApprovalStatus == GroupApproval.Approved;
+            ViewBag.Live = g.ApprovalStatus == GroupApproval.Approved && !User.IsInRole(Roles.Admin);
+            ViewBag.CurrentMembers = current;
             return View(f);
         }
 
@@ -174,14 +220,18 @@ public class GroupsController(AppDbContext db, ChatMediaStore media, IHubContext
         Apply(g, f);
 
         var message = "Study group updated.";
-        if (wasRejected)
+        if (User.IsInRole(Roles.Admin))
         {
-            g.ApprovalStatus = GroupApproval.Pending;     // a rejected group goes back to the Admin after any save
+            g.ApprovalStatus = GroupApproval.Approved;
+        }
+        else if (wasRejected)
+        {
+            g.ApprovalStatus = GroupApproval.Pending;
             message = "Your group was updated and resubmitted for Admin approval.";
         }
         else if (wasApproved && changed)
         {
-            g.ApprovalStatus = GroupApproval.Pending;     // a public group must be re-approved after real changes
+            g.ApprovalStatus = GroupApproval.Pending;
             message = "Your changes were saved. The group is hidden and chat is paused until an Admin approves it again.";
         }
 
@@ -206,7 +256,6 @@ public class GroupsController(AppDbContext db, ChatMediaStore media, IHubContext
         if (g == null) return NotFound();
         if (g.CreatorId != Uid) return Denied(id);
 
-        // Remember the group's uploaded photos/videos so the files can be removed once the rows are gone
         var files = await db.Messages.Where(m => m.GroupId == id && m.AttachmentPath != null)
             .Select(m => m.AttachmentPath).ToListAsync();
 
@@ -228,6 +277,12 @@ public class GroupsController(AppDbContext db, ChatMediaStore media, IHubContext
 
         var m = await db.Members.FirstOrDefaultAsync(x => x.GroupId == id && x.UserId == Uid);
 
+        if (m?.Status != MembershipStatus.Approved && await ApprovedCount(id) >= g.MaxMembers)
+        {
+            TempData["Error"] = "This group is full. You can join if a member leaves.";
+            return RedirectToAction(nameof(Details), new { id });
+        }
+
         if (User.IsInRole(Roles.Admin))
         {
             if (m == null)
@@ -236,7 +291,7 @@ public class GroupsController(AppDbContext db, ChatMediaStore media, IHubContext
                 await db.SaveChangesAsync();
                 TempData["Success"] = "You joined the group as an Admin.";
             }
-            else if (m.Status != MembershipStatus.Approved)   // an earlier pending or declined request becomes a full membership
+            else if (m.Status != MembershipStatus.Approved)
             {
                 m.Status = MembershipStatus.Approved;
                 m.JoinedAt = DateTime.UtcNow;
@@ -255,7 +310,7 @@ public class GroupsController(AppDbContext db, ChatMediaStore media, IHubContext
         }
         else if (m.Status == MembershipStatus.Approved) TempData["Success"] = "You are already a member of this group.";
         else if (m.Status == MembershipStatus.Pending) TempData["Success"] = "Your request is already waiting for approval.";
-        else   // previously declined: allow a fresh request
+        else
         {
             m.Status = MembershipStatus.Pending;
             m.JoinedAt = DateTime.UtcNow;
@@ -278,7 +333,6 @@ public class GroupsController(AppDbContext db, ChatMediaStore media, IHubContext
         return RedirectToAction(nameof(Details), new { id });
     }
 
-    // Creator only: approve a pending join request (id = group id, requestId = membership row id)
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Approve(int id, int requestId)
     {
@@ -290,6 +344,12 @@ public class GroupsController(AppDbContext db, ChatMediaStore media, IHubContext
             .FirstOrDefaultAsync(m => m.Id == requestId && m.GroupId == id && m.Status == MembershipStatus.Pending);
         if (r == null) { TempData["Error"] = "That request no longer exists or was already handled."; return RedirectToAction(nameof(Details), new { id }); }
 
+        if (await ApprovedCount(id) >= g.MaxMembers)
+        {
+            TempData["Error"] = "The group is full. Approve this request after a member leaves, or raise the member limit in Edit.";
+            return RedirectToAction(nameof(Details), new { id });
+        }
+
         r.Status = MembershipStatus.Approved;
         r.JoinedAt = DateTime.UtcNow;
         await db.SaveChangesAsync();
@@ -297,7 +357,6 @@ public class GroupsController(AppDbContext db, ChatMediaStore media, IHubContext
         return RedirectToAction(nameof(Details), new { id });
     }
 
-    // Creator only: decline a pending join request
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Decline(int id, int requestId)
     {
@@ -331,13 +390,11 @@ public class GroupsController(AppDbContext db, ChatMediaStore media, IHubContext
         return RedirectToAction(nameof(My));
     }
 
-    // ---------------- Chat ----------------
     public async Task<IActionResult> Chat(int id)
     {
         var g = await db.Groups.FindAsync(id);
         if (g == null) return NotFound();
 
-        // Chat only runs while the group is Admin-approved. A group sent back for re-approval pauses its chat.
         if (g.ApprovalStatus != GroupApproval.Approved)
         {
             if (!await CanAccess(id)) return NotFound();
@@ -353,9 +410,19 @@ public class GroupsController(AppDbContext db, ChatMediaStore media, IHubContext
         }
 
         var rows = await db.Messages.Include(m => m.User)
-            .Where(m => m.GroupId == id).OrderByDescending(m => m.Id).Take(100).ToListAsync();
+            .Where(m => m.GroupId == id).OrderByDescending(m => m.Id).Take(ChatPageSize + 1).ToListAsync();
+        var hasOlder = rows.Count > ChatPageSize;
+        rows = rows.Take(ChatPageSize).ToList();
         rows.Reverse();
         var msgs = rows.Select(m => ToDto(m, m.User.Name)).ToList();
+
+        var creatorId = g.CreatorId;
+        var members = await db.Members
+            .Where(m => m.GroupId == id && m.Status == MembershipStatus.Approved)
+            .OrderBy(m => m.JoinedAt)
+            .Select(m => new ChatMemberDto(m.UserId, m.User.Name, m.UserId == creatorId, m.User.Role == Roles.Admin, m.User.AvatarPath))
+            .ToListAsync();
+        members = members.OrderByDescending(m => m.IsCreator).ToList();
 
         var where = g.SessionType == SessionKind.Physical ? $"{g.SessionLabel} at {g.Location}" : g.SessionLabel;
         return View(new ChatVm
@@ -364,12 +431,28 @@ public class GroupsController(AppDbContext db, ChatMediaStore media, IHubContext
             Title = $"{g.Subject}: {g.Topic}",
             Subtitle = $"{where}, {g.When}",
             MyId = Uid,
-            Messages = msgs
+            MaxMembers = g.MaxMembers,
+            CanModerate = g.CreatorId == Uid || User.IsInRole(Roles.Admin),
+            HasOlder = hasOlder,
+            Messages = msgs,
+            Members = members
         });
     }
 
-    // Photo / video upload. Members only, approved groups only. The file is checked, saved, stored as a
-    // chat message and pushed to everyone in the group through SignalR.
+    [HttpGet]
+    public async Task<IActionResult> Older(int id, int before)
+    {
+        var live = await db.Groups.AsNoTracking().AnyAsync(g => g.Id == id && g.ApprovalStatus == GroupApproval.Approved);
+        if (!live || !await CanAccess(id)) return NotFound();
+
+        var rows = await db.Messages.Include(m => m.User)
+            .Where(m => m.GroupId == id && m.Id < before).OrderByDescending(m => m.Id).Take(OlderPageSize + 1).ToListAsync();
+        var hasMore = rows.Count > OlderPageSize;
+        rows = rows.Take(OlderPageSize).ToList();
+        rows.Reverse();
+        return Json(new { messages = rows.Select(m => ToDto(m, m.User.Name)).ToList(), hasMore });
+    }
+
     [HttpPost, ValidateAntiForgeryToken, RequestSizeLimit(28_000_000)]
     public async Task<IActionResult> Upload(int id, IFormFile? file, string? caption)
     {
@@ -401,7 +484,7 @@ public class GroupsController(AppDbContext db, ChatMediaStore media, IHubContext
         try { await db.SaveChangesAsync(); }
         catch
         {
-            media.Delete(new[] { saved.StoredName });   // don't leave an orphan file behind
+            media.Delete(new[] { saved.StoredName });
             throw;
         }
 
@@ -410,7 +493,6 @@ public class GroupsController(AppDbContext db, ChatMediaStore media, IHubContext
         return Ok(new { ok = true });
     }
 
-    // Serves a chat photo/video. Only people who can use that group's chat get the file; everyone else gets a 404.
     [HttpGet]
     public async Task<IActionResult> Media(int id)
     {
@@ -423,7 +505,7 @@ public class GroupsController(AppDbContext db, ChatMediaStore media, IHubContext
 
         Response.Headers["X-Content-Type-Options"] = "nosniff";
         Response.Headers["Cache-Control"] = "private, max-age=86400";
-        return PhysicalFile(path, m.AttachmentContentType ?? "application/octet-stream", enableRangeProcessing: true);   // range = video seeking
+        return PhysicalFile(path, m.AttachmentContentType ?? "application/octet-stream", enableRangeProcessing: true);
     }
 
     IActionResult Denied(int id) { TempData["Error"] = "Only the group creator can do that."; return RedirectToAction(nameof(Details), new { id }); }

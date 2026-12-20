@@ -4,12 +4,13 @@
     bool isAdmin = ViewBag.IsAdmin == true;
     var approvedIds = ViewBag.MyIds as HashSet<int>;
     var pendingIds = ViewBag.PendingIds as HashSet<int>;
-    bool live = Model.ApprovalStatus == GroupApproval.Approved;                 // visible to the public
+    bool live = Model.ApprovalStatus == GroupApproval.Approved;
     bool isCreator = Model.CreatorId == uid;
-    bool mine = isCreator || approvedIds?.Contains(Model.Id) == true;          // approved member or creator
-    bool pending = !mine && !isAdmin && pendingIds?.Contains(Model.Id) == true;   // my join request is waiting (admins join directly)
+    bool mine = isCreator || approvedIds?.Contains(Model.Id) == true;
+    bool pending = !mine && !isAdmin && pendingIds?.Contains(Model.Id) == true;
     int requests = isCreator && live ? Model.Members.Count(m => m.Status == MembershipStatus.Pending) : 0;
     var physical = Model.SessionType == SessionKind.Physical;
+    bool full = Model.IsFull;
 }
 <div class="col-md-6 col-lg-4 fade-item">
     <div class="card h-100 shadow-sm card-hover">
@@ -26,7 +27,7 @@
             {
                 <p class="small mb-1"><i class="bi bi-geo-alt"></i> @Model.Location</p>
             }
-            <p class="small mb-1"><i class="bi bi-people"></i> @Model.ApprovedCount member(s) &middot; by @Model.Creator.Name</p>
+            <p class="small mb-1"><i class="bi bi-people"></i> @Model.ApprovedCount of @Model.MaxMembers members @if (full) { <span class="badge badge-rejected ms-1">Full</span> } &middot; by @Model.Creator.Name</p>
             <p class="card-text small text-muted mt-2">@(Model.Description.Length > 110 ? Model.Description[..110] + "…" : Model.Description)</p>
         </div>
         <div class="card-footer d-flex flex-wrap align-items-center gap-2">
@@ -56,6 +57,10 @@
             else if (pending)
             {
                 <span class="ms-auto badge badge-pending" aria-disabled="true"><span class="live-dot warn me-1"></span>Pending approval</span>
+            }
+            else if (full)
+            {
+                <span class="ms-auto badge badge-rejected" aria-disabled="true"><i class="bi bi-people-fill"></i> Group full</span>
             }
             else
             {

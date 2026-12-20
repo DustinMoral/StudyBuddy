@@ -39,6 +39,8 @@ public class ChangePasswordVm
 }
 
 
+public record AvatarVm(int UserId, string Name, string? AvatarPath, string Size = "md");
+
 public class EmptyStateVm
 {
     public string Icon { get; set; } = "bi-inbox";

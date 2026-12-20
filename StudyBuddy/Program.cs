@@ -14,6 +14,7 @@ builder.Services.AddSignalR();
 builder.Services.AddDbContext<AppDbContext>(o => o.UseSqlite(builder.Configuration.GetConnectionString("Default")));
 builder.Services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
 builder.Services.AddSingleton<ChatMediaStore>();   
+builder.Services.AddSingleton<AvatarStore>();
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(o =>
     {
@@ -31,7 +32,7 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
             if (ok)
             {
                 var db = ctx.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
-                ok = await db.Users.AsNoTracking().AnyAsync(u => u.Id == id && u.Role == role);
+                ok = await db.Users.AsNoTracking().AnyAsync(u => u.Id == id && u.Role == role && !u.IsSuspended);
             }
             if (!ok)
             {
@@ -51,7 +52,6 @@ using (var scope = app.Services.CreateScope())
     Seeder.Seed(db, scope.ServiceProvider.GetRequiredService<IPasswordHasher<User>>());
 }
 
-// ---- Global error handling (must be first in the pipeline) ----
 app.UseExceptionHandler("/Home/Error");
 app.UseStatusCodePagesWithReExecute("/Home/Error", "?statusCode={0}");
 

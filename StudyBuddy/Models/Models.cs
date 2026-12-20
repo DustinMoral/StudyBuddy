@@ -5,12 +5,8 @@ namespace StudyBuddy.Models;
 
 public enum SessionKind { Online = 0, Physical = 1 }
 
-// Approved is deliberately 0 (the C# default). It matches the database default,
-// so rows that already exist when the column is added are treated as approved members.
 public enum MembershipStatus { Approved = 0, Pending = 1, Rejected = 2 }
 
-// Same idea for groups: Approved = 0 so groups that existed before this feature stay public.
-// New groups are explicitly set to Pending by the controller.
 public enum GroupApproval { Approved = 0, Pending = 1, Rejected = 2 }
 
 public static class Roles
@@ -19,33 +15,40 @@ public static class Roles
     public const string Admin = "Admin";
 }
 
-// Full names: letters (any language), spaces, apostrophes, hyphens and periods. No numbers or other symbols.
 public static class NamePattern
 {
     public const string Regex = @"^[\p{L}\p{M}][\p{L}\p{M} .'’\-]*\z";
     public const string Message = "Full name can only contain letters, spaces, apostrophes, hyphens and periods (no numbers).";
 }
 
-// Group Subject and Topic: letters (any language), numbers and spaces only. No special characters.
 public static class GroupTextPattern
 {
     public const string Regex = @"^[\p{L}\p{M}\p{Nd} ]+\z";
     public const int DescriptionMax = 50;
 }
 
+public static class GroupLimits
+{
+    public const int Min = 2;
+    public const int Max = 20;
+}
+
 public class User
 {
     public int Id { get; set; }
-    [MaxLength(100)] public string Name { get; set; } = "";       // Full Name (display name)
-    [MaxLength(12)] public string Username { get; set; } = "";    // unique (case-insensitive), stored exactly as typed, used to log in
+    [MaxLength(100)] public string Name { get; set; } = "";
+    [MaxLength(12)] public string Username { get; set; } = "";
     [MaxLength(200)] public string Email { get; set; } = "";
     [MaxLength(300)] public string Bio { get; set; } = "";
-    [MaxLength(10)] public string Role { get; set; } = Roles.User;   // "User" or "Admin"
+    [MaxLength(10)] public string Role { get; set; } = Roles.User;
     public string PasswordHash { get; set; } = "";
 
-    // Password reset: only a SHA-256 hash of the one-time token is stored, never the token itself
     [MaxLength(64)] public string? ResetTokenHash { get; set; }
     public DateTime? ResetTokenExpires { get; set; }
+
+    public bool IsSuspended { get; set; }
+
+    [MaxLength(60)] public string? AvatarPath { get; set; }
 }
 
 public class StudyGroup
@@ -58,7 +61,8 @@ public class StudyGroup
     public TimeOnly Time { get; set; }
     [MaxLength(200)] public string? Location { get; set; }
     [MaxLength(1000)] public string Description { get; set; } = "";
-    public GroupApproval ApprovalStatus { get; set; } = GroupApproval.Pending;   // new groups wait for an Admin
+    public GroupApproval ApprovalStatus { get; set; } = GroupApproval.Pending;
+    public int MaxMembers { get; set; } = GroupLimits.Max;
     public int CreatorId { get; set; }
     public User Creator { get; set; } = null!;
     public ICollection<GroupMember> Members { get; set; } = new List<GroupMember>();
@@ -66,8 +70,8 @@ public class StudyGroup
 
     [NotMapped] public string SessionLabel => SessionType == SessionKind.Physical ? "Physical Meetup" : "Online";
     [NotMapped] public string When => $"{Date:ddd, MMM d, yyyy} at {Time:h:mm tt}";
-    // Only approved members count (Members also holds pending and declined requests)
     [NotMapped] public int ApprovedCount => Members.Count(m => m.Status == MembershipStatus.Approved);
+    [NotMapped] public bool IsFull => ApprovedCount >= MaxMembers;
 }
 
 public class GroupMember
@@ -76,7 +80,7 @@ public class GroupMember
     public int GroupId { get; set; }
     public int UserId { get; set; }
     public MembershipStatus Status { get; set; } = MembershipStatus.Approved;
-    public DateTime JoinedAt { get; set; } = DateTime.UtcNow;   // request time while Pending, approval time once Approved
+    public DateTime JoinedAt { get; set; } = DateTime.UtcNow;
     public StudyGroup Group { get; set; } = null!;
     public User User { get; set; } = null!;
 }
@@ -86,20 +90,18 @@ public class ChatMessage
     public int Id { get; set; }
     public int GroupId { get; set; }
     public int UserId { get; set; }
-    [MaxLength(1000)] public string Content { get; set; } = "";   // the text, or the caption of a photo/video (may be empty for media)
+    [MaxLength(1000)] public string Content { get; set; } = "";
     public DateTime SentAt { get; set; } = DateTime.UtcNow;
 
-    // Optional photo/video. The file lives in App_Data/chat-uploads under this random stored name.
     [MaxLength(60)] public string? AttachmentPath { get; set; }
-    [MaxLength(10)] public string? AttachmentType { get; set; }          // "image" or "video"
-    [MaxLength(100)] public string? AttachmentName { get; set; }         // original file name, for display only
-    [MaxLength(50)] public string? AttachmentContentType { get; set; }   // e.g. image/jpeg
+    [MaxLength(10)] public string? AttachmentType { get; set; }
+    [MaxLength(100)] public string? AttachmentName { get; set; }
+    [MaxLength(50)] public string? AttachmentContentType { get; set; }
 
     public StudyGroup Group { get; set; } = null!;
     public User User { get; set; } = null!;
 }
 
-// ---------------- View models ----------------
 public class RegisterVm
 {
     string _name = "";
@@ -108,10 +110,8 @@ public class RegisterVm
     [StringLength(100, MinimumLength = 2, ErrorMessage = "Full name must be 2 to 100 characters.")]
     [RegularExpression(NamePattern.Regex, ErrorMessage = NamePattern.Message)]
     [Display(Name = "Full name")]
-    public string Name { get => _name; set => _name = InputText.Clean(value); }   // trimmed on bind
+    public string Name { get => _name; set => _name = InputText.Clean(value); }
 
-    // Letters (upper or lower case), numbers and underscores. Case is kept exactly as typed.
-    // \z (not $) so a trailing newline can't sneak through.
     [Required(ErrorMessage = "Username is required.")]
     [StringLength(12, MinimumLength = 8, ErrorMessage = "Username must be 8 to 12 characters.")]
     [RegularExpression(@"^[A-Za-z0-9_]+\z", ErrorMessage = "Username can only contain letters (A-Z, a-z), numbers and underscores (no spaces).")]
@@ -168,15 +168,18 @@ public class GroupForm : IValidatableObject
     [Display(Name = "Session type")]
     public SessionKind SessionType { get; set; } = SessionKind.Online;
 
+    [Required(ErrorMessage = "Enter how many members the group can have.")]
+    [Range(GroupLimits.Min, GroupLimits.Max, ErrorMessage = "The member limit must be between 2 and 20.")]
+    [Display(Name = "Maximum members")]
+    public int MaxMembers { get; set; } = GroupLimits.Max;
+
     [Required(ErrorMessage = "Date is required.")]
     [DataType(DataType.Date)]
     public DateOnly? Date { get; set; }
 
-    // The saved start time (24-hour). Validate() fills it in from TimeText + TimeAmPm when the form is posted.
     [DataType(DataType.Time)]
     public TimeOnly? Time { get; set; }
 
-    // What the user typed in the time box ("2:30") and the AM/PM choice, posted as plain text.
     public string? TimeText { get; set; }
     public string? TimeAmPm { get; set; }
 
@@ -195,7 +198,6 @@ public class GroupForm : IValidatableObject
         if (SessionType == SessionKind.Physical && Location.Length == 0)
             yield return new ValidationResult("Location is required for a physical meetup.", new[] { nameof(Location) });
 
-        // Time: the typed 12-hour text + AM/PM is the source of truth, so the server never depends on the browser script
         var typed = (TimeText ?? "").Trim();
         if (typed.Length > 0)
         {
@@ -224,7 +226,6 @@ public class GroupForm : IValidatableObject
         }
     }
 
-    // Accepts "2:30", "230", "1145" or "2" (meaning 2:00) plus AM or PM
     static bool TryParse12Hour(string text, string? ampm, out TimeOnly time)
     {
         time = default;
@@ -240,15 +241,16 @@ public class GroupForm : IValidatableObject
         else if (string.Equals(ampm, "AM", StringComparison.OrdinalIgnoreCase)) pm = false;
         else return false;
 
-        time = new TimeOnly(hour % 12 + (pm ? 12 : 0), minute);   // 12 AM = 00:xx, 12 PM = 12:xx
+        time = new TimeOnly(hour % 12 + (pm ? 12 : 0), minute);
         return true;
     }
 }
 
-// One chat message as the browser sees it. MediaUrl points at the members-only /Groups/Media/{id} action.
 public record MessageDto(
     int UserId, string Sender, string Content, DateTime SentAt,
     int Id = 0, string? MediaType = null, string? MediaUrl = null, string? MediaName = null);
+
+public record ChatMemberDto(int Id, string Name, bool IsCreator, bool IsAdmin, string? AvatarPath);
 
 public class ChatVm
 {
@@ -256,5 +258,9 @@ public class ChatVm
     public string Title { get; set; } = "";
     public string Subtitle { get; set; } = "";
     public int MyId { get; set; }
+    public int MaxMembers { get; set; }
+    public bool CanModerate { get; set; }
+    public bool HasOlder { get; set; }
     public List<MessageDto> Messages { get; set; } = new();
+    public List<ChatMemberDto> Members { get; set; } = new();
 }

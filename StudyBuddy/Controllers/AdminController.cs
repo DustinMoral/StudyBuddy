@@ -8,7 +8,7 @@ using StudyBuddy.Services;
 namespace StudyBuddy.Controllers;
 
 [Authorize(Roles = Roles.Admin)]
-public class AdminController(AppDbContext db, ChatMediaStore media) : Controller
+public class AdminController(AppDbContext db, ChatMediaStore media, AvatarStore avatars) : Controller
 {
     int Uid => int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
 
@@ -23,7 +23,7 @@ public class AdminController(AppDbContext db, ChatMediaStore media) : Controller
 
             Pending = await db.Groups.Include(g => g.Creator)
                 .Where(g => g.ApprovalStatus == GroupApproval.Pending)
-                .OrderBy(g => g.Id).ToListAsync(),                       // oldest request first
+                .OrderBy(g => g.Id).ToListAsync(),
 
             Groups = await db.Groups.Include(g => g.Creator).Include(g => g.Members)
                 .OrderByDescending(g => g.Id).ToListAsync(),
@@ -33,7 +33,8 @@ public class AdminController(AppDbContext db, ChatMediaStore media) : Controller
                 .Select(u => new AdminUserRow(
                     u.Id, u.Name, u.Username, u.Email, u.Role,
                     db.Groups.Count(g => g.CreatorId == u.Id),
-                    db.Members.Count(m => m.UserId == u.Id && m.Status == MembershipStatus.Approved)))
+                    db.Members.Count(m => m.UserId == u.Id && m.Status == MembershipStatus.Approved),
+                    u.IsSuspended))
                 .ToListAsync()
         };
         return View(vm);
@@ -71,11 +72,10 @@ public class AdminController(AppDbContext db, ChatMediaStore media) : Controller
         var g = await db.Groups.FindAsync(id);
         if (g == null) return NotFound();
 
-        // Remember the group's uploaded photos/videos so the files can be removed once the rows are gone
         var files = await db.Messages.Where(m => m.GroupId == id && m.AttachmentPath != null)
             .Select(m => m.AttachmentPath).ToListAsync();
 
-        db.Groups.Remove(g);                    // members, join requests and messages are removed by cascade
+        db.Groups.Remove(g);
         await db.SaveChangesAsync();
         media.Delete(files);
 
@@ -83,9 +83,6 @@ public class AdminController(AppDbContext db, ChatMediaStore media) : Controller
         return RedirectToAction(nameof(Index));
     }
 
-    // Promote a student to Admin or demote an Admin to a regular user.
-    // You can't change your own role, so there is always at least one Admin left.
-    // The changed user is signed out on their next click and gets the new role when they log in again.
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> SetRole(int id, string role)
     {
@@ -105,6 +102,23 @@ public class AdminController(AppDbContext db, ChatMediaStore media) : Controller
     }
 
     [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> SetSuspended(int id, bool suspend)
+    {
+        var u = await db.Users.FindAsync(id);
+        if (u == null) return NotFound();
+        if (u.Id == Uid) { TempData["Error"] = "You can't suspend your own account."; return RedirectToAction(nameof(Index)); }
+        if (u.Role == Roles.Admin) { TempData["Error"] = "Administrator accounts can't be suspended. Change the role to User first."; return RedirectToAction(nameof(Index)); }
+        if (u.IsSuspended == suspend) { TempData["Error"] = $"{u.Name} is already {(suspend ? "suspended" : "active")}."; return RedirectToAction(nameof(Index)); }
+
+        u.IsSuspended = suspend;
+        await db.SaveChangesAsync();
+        TempData["Success"] = suspend
+            ? $"{u.Name} (@{u.Username}) was suspended. They can't log in until you reactivate the account."
+            : $"{u.Name} (@{u.Username}) was reactivated and can log in again.";
+        return RedirectToAction(nameof(Index));
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> DeleteUser(int id)
     {
         var u = await db.Users.FindAsync(id);
@@ -115,19 +129,18 @@ public class AdminController(AppDbContext db, ChatMediaStore media) : Controller
             return RedirectToAction(nameof(Index));
         }
 
-        // Uploaded photos/videos to remove afterwards: the user's own, plus everything in groups they created
         var files = await db.Messages
             .Where(m => m.AttachmentPath != null && (m.UserId == id || m.Group.CreatorId == id))
             .Select(m => m.AttachmentPath).ToListAsync();
 
-        // Remove everything that points at this user, in an order the foreign keys allow.
         await using var tx = await db.Database.BeginTransactionAsync();
-        await db.Messages.Where(m => m.UserId == id).ExecuteDeleteAsync();   // their chat messages
-        await db.Members.Where(m => m.UserId == id).ExecuteDeleteAsync();    // their memberships and join requests
-        await db.Groups.Where(g => g.CreatorId == id).ExecuteDeleteAsync();  // groups they created (members/messages cascade)
+        await db.Messages.Where(m => m.UserId == id).ExecuteDeleteAsync();
+        await db.Members.Where(m => m.UserId == id).ExecuteDeleteAsync();
+        await db.Groups.Where(g => g.CreatorId == id).ExecuteDeleteAsync();
         await db.Users.Where(x => x.Id == id).ExecuteDeleteAsync();
         await tx.CommitAsync();
         media.Delete(files);
+        avatars.Delete(u.AvatarPath);
 
         TempData["Success"] = $"{u.Name} (@{u.Username}) was deleted.";
         return RedirectToAction(nameof(Index));

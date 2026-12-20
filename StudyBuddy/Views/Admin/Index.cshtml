@@ -8,7 +8,6 @@
     <div class="text-muted">Review new study groups and manage students.</div>
 </div>
 
-@* ---------- 1. Summary stat cards ---------- *@
 <div class="row g-3 mb-4 fade-in">
     <div class="col-12 col-md-4">
         <div class="stat-card">
@@ -30,7 +29,6 @@
     </div>
 </div>
 
-@* ---------- 2. Pending group approvals ---------- *@
 <div class="card shadow-sm pending-card mb-4 fade-in" id="pending">
     <div class="card-header d-flex justify-content-between align-items-center">
         <span class="fw-semibold"><i class="bi bi-hourglass-split"></i> Pending Group Approvals</span>
@@ -80,7 +78,6 @@
     }
 </div>
 
-@* ---------- 3. All study groups (moderation) ---------- *@
 <div class="card shadow-sm mb-4 fade-in">
     <div class="card-header d-flex justify-content-between align-items-center">
         <span class="fw-semibold"><i class="bi bi-collection"></i> All Study Groups</span>
@@ -106,7 +103,7 @@
                             <td>@g.Creator.Name<div class="small text-muted">@("@" + g.Creator.Username)</div></td>
                             <td><span class="badge @(physical ? "badge-physical" : "badge-online")">@g.SessionLabel</span></td>
                             <td class="small">@g.When</td>
-                            <td>@g.ApprovedCount</td>
+                            <td>@g.ApprovedCount of @g.MaxMembers</td>
                             <td>
                                 <span class="badge @(g.ApprovalStatus == GroupApproval.Approved ? "badge-approved" : g.ApprovalStatus == GroupApproval.Pending ? "badge-pending" : "badge-rejected")">@g.ApprovalStatus</span>
                             </td>
@@ -127,7 +124,6 @@
     }
 </div>
 
-@* ---------- 4. Users ---------- *@
 <div class="card shadow-sm mb-4 fade-in">
     <div class="card-header d-flex justify-content-between align-items-center">
         <span class="fw-semibold"><i class="bi bi-people"></i> Users</span>
@@ -136,7 +132,7 @@
     <div class="table-responsive">
         <table class="table table-hover sb-table">
             <thead>
-                <tr><th>Name</th><th>Username</th><th>Email</th><th>Role</th><th>Groups created</th><th>Groups joined</th><th class="text-end">Actions</th></tr>
+                <tr><th>Name</th><th>Username</th><th>Email</th><th>Role</th><th>Account</th><th>Groups created</th><th>Groups joined</th><th class="text-end">Actions</th></tr>
             </thead>
             <tbody>
                 @foreach (var u in Model.Users)
@@ -151,6 +147,10 @@
                     <td>@u.Username</td>
                     <td class="text-break">@u.Email</td>
                     <td><span class="badge @(isAdminRow ? "badge-creator" : "badge-online")">@u.Role</span></td>
+                    <td>
+                        @if (u.IsSuspended) { <span class="badge badge-rejected"><i class="bi bi-slash-circle"></i> Suspended</span> }
+                        else { <span class="badge badge-approved">Active</span> }
+                    </td>
                     <td>@u.Created</td>
                     <td>@u.Joined</td>
                     <td class="actions text-end">
@@ -177,6 +177,26 @@
                                 <input type="hidden" name="role" value="@Roles.Admin" />
                                 <button class="btn btn-outline-primary btn-sm"><i class="bi bi-arrow-up-circle"></i> Make Admin</button>
                             </form>
+                            @if (u.IsSuspended)
+                            {
+                                <form asp-action="SetSuspended" asp-route-id="@u.Id" method="post"
+                                      data-confirm="@u.Name will be able to log in and use StudyBuddy again."
+                                      data-confirm-title="Reactivate @u.Name?"
+                                      data-confirm-button="Reactivate">
+                                    <input type="hidden" name="suspend" value="false" />
+                                    <button class="btn btn-outline-success btn-sm"><i class="bi bi-person-check"></i> Reactivate</button>
+                                </form>
+                            }
+                            else
+                            {
+                                <form asp-action="SetSuspended" asp-route-id="@u.Id" method="post"
+                                      data-confirm="@u.Name won't be able to log in or chat, and is signed out on their next click. Their groups and messages stay. You can reactivate the account any time."
+                                      data-confirm-title="Suspend @u.Name?"
+                                      data-confirm-button="Suspend">
+                                    <input type="hidden" name="suspend" value="true" />
+                                    <button class="btn btn-outline-warning btn-sm"><i class="bi bi-person-slash"></i> Suspend</button>
+                                </form>
+                            }
                             <form asp-action="DeleteUser" asp-route-id="@u.Id" method="post"
                                   data-confirm="This permanently deletes @u.Name's account, the groups they created, their memberships and their chat messages. This can't be undone."
                                   data-confirm-title="Delete @u.Name?"

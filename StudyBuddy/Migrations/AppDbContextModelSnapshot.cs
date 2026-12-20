@@ -122,6 +122,9 @@ namespace StudyBuddy.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("TEXT");
 
+                    b.Property<int>("MaxMembers")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int>("SessionType")
                         .HasColumnType("INTEGER");
 
@@ -151,6 +154,10 @@ namespace StudyBuddy.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("AvatarPath")
+                        .HasMaxLength(60)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Bio")
                         .IsRequired()
                         .HasMaxLength(300)
@@ -160,6 +167,9 @@ namespace StudyBuddy.Migrations
                         .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsSuspended")
+                        .HasColumnType("INTEGER");
 
                     b.Property<string>("Name")
                         .IsRequired()

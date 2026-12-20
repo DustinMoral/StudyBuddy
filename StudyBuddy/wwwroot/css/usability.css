@@ -34,7 +34,6 @@
         color: var(--sb-khaki);
     }
 
-/* ---------- Search / filter bar ---------- */
 .filter-bar {
     background: var(--sb-paper);
     border: 1px solid var(--sb-sand-deep);
@@ -60,7 +59,6 @@
         box-shadow: 0 0 0 .2rem rgba(191, 167, 111, .4);
     }
 
-/* ---------- Profile dropdown in the navbar ---------- */
 .sb-dropdown {
     --bs-dropdown-bg: var(--sb-paper);
     --bs-dropdown-border-color: var(--sb-sand-deep);
@@ -82,7 +80,6 @@
         margin: 0;
     }
 
-/* ---------- Profile page ---------- */
 .avatar {
     width: 5rem;
     height: 5rem;
@@ -123,7 +120,6 @@
     overflow-wrap: anywhere;
 }
 
-/* ---------- Confirm modal ---------- */
 .modal-content {
     background: var(--sb-paper);
     border: 1px solid var(--sb-sand-deep);

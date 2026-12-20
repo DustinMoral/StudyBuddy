@@ -75,7 +75,7 @@ public class ChatMediaStore
         {
             if (string.IsNullOrEmpty(name)) continue;
             try { File.Delete(PathFor(name)); }
-            catch { /* a leftover file is harmless; never block a delete because of it */ }
+            catch {  }
         }
     }
 

@@ -49,7 +49,7 @@ public static class Seeder
         User U(string name, string username, string email, string role = Roles.User)
         {
             var u = new User { Name = name, Username = username, Email = email, Role = role };
-            u.PasswordHash = hasher.HashPassword(u, "Password123!");   // 12 characters
+            u.PasswordHash = hasher.HashPassword(u, "Password123!");
             return u;
         }
 

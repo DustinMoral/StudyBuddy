@@ -3,6 +3,8 @@
     ViewData["Title"] = "Edit Profile";
     var back = Url.Action("Profile", "Account");
     string email = ViewBag.Email;
+    string? avatarPath = ViewBag.AvatarPath;
+    var avatarVm = new AvatarVm((int)ViewBag.MyId, Model.Name, avatarPath, "xl");
 }
 <div class="row justify-content-center">
     <div class="col-lg-7 fade-in">
@@ -10,8 +12,28 @@
         <div class="card shadow-sm">
             <div class="card-body p-4">
                 <h3 class="mb-3">Edit profile</h3>
-                <form asp-action="EditProfile" method="post">
+                <form asp-action="EditProfile" method="post" enctype="multipart/form-data">
                     <div asp-validation-summary="ModelOnly" class="alert alert-danger"></div>
+
+                    <div class="mb-3">
+                        <label class="form-label d-block" for="avatar">Profile picture</label>
+                        <div class="d-flex flex-wrap align-items-center gap-3">
+                            <div id="avatarCurrent"><partial name="_Avatar" model="avatarVm" /></div>
+                            <img id="avatarPreview" class="sb-avatar sb-avatar-xl d-none" alt="Preview of your new picture" />
+                            <div>
+                                <input id="avatar" name="avatar" type="file" class="form-control" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" />
+                                <div class="form-text">JPG, PNG or WebP, up to 2 MB.</div>
+                                @if (!string.IsNullOrEmpty(avatarPath))
+                                {
+                                    <div class="form-check mt-2">
+                                        <input class="form-check-input" type="checkbox" id="removeAvatar" name="removeAvatar" value="true" />
+                                        <label class="form-check-label small" for="removeAvatar">Remove my current picture</label>
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                        <span class="text-danger small d-block" id="avatarError">@Html.ValidationMessage("avatar")</span>
+                    </div>
 
                     <div class="mb-3">
                         <label class="form-label">Email</label>
@@ -44,6 +66,27 @@
     </div>
 </div>
 <script>
+    (function () {
+      const input = document.getElementById('avatar'), preview = document.getElementById('avatarPreview'),
+            current = document.getElementById('avatarCurrent'), error = document.getElementById('avatarError'),
+            remove = document.getElementById('removeAvatar');
+      if (!input) return;
+      let url = null;
+      input.addEventListener('change', () => {
+        error.textContent = '';
+        if (url) { URL.revokeObjectURL(url); url = null; }
+        const f = input.files[0];
+        if (!f) { preview.classList.add('d-none'); current.classList.remove('d-none'); return; }
+        const ext = (f.name.split('.').pop() || '').toLowerCase();
+        if (!['jpg', 'jpeg', 'png', 'webp'].includes(ext)) { error.textContent = 'Profile pictures must be a JPG, PNG or WebP image.'; input.value = ''; return; }
+        if (f.size > 2 * 1024 * 1024) { error.textContent = 'Profile pictures can be up to 2 MB.'; input.value = ''; return; }
+        url = URL.createObjectURL(f);
+        preview.src = url;
+        preview.classList.remove('d-none'); current.classList.add('d-none');
+        if (remove) remove.checked = false;
+      });
+    })();
+
     (function () {
       const b = document.getElementById('Bio'), c = document.getElementById('bioCount');
       if (!b || !c) return;

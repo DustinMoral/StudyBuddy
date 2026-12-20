@@ -10,10 +10,11 @@ using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using StudyBuddy.Data;
 using StudyBuddy.Models;
+using StudyBuddy.Services;
 namespace StudyBuddy.Controllers;
 
 public class AccountController(AppDbContext db, IPasswordHasher<User> hasher,
-                               ILogger<AccountController> logger, IWebHostEnvironment env) : Controller
+                               ILogger<AccountController> logger, IWebHostEnvironment env, AvatarStore avatars) : Controller
 {
     int Uid => int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
     Task<User?> CurrentUser() => db.Users.FindAsync(Uid).AsTask();
@@ -26,22 +27,20 @@ public class AccountController(AppDbContext db, IPasswordHasher<User> hasher,
     {
         if (!ModelState.IsValid) return View(vm);
 
-        var username = vm.Username;                      // stored exactly as typed (upper/lower case kept)
+        var username = vm.Username;
         var email = vm.Email.Trim().ToLowerInvariant();
 
-        // The Username column uses a case-insensitive collation, so "Maria_S" and "maria_s" are the same username.
         if (await db.Users.AnyAsync(u => u.Username == username))
             ModelState.AddModelError(nameof(vm.Username), "This username is already taken. Please choose another.");
         if (await db.Users.AnyAsync(u => u.Email == email))
             ModelState.AddModelError(nameof(vm.Email), "This email is already registered.");
         if (!ModelState.IsValid) return View(vm);
 
-        // Everyone who registers is a regular student. Roles are changed by an Admin on the dashboard.
         var user = new User { Name = vm.Name, Username = username, Email = email, Role = Roles.User };
         user.PasswordHash = hasher.HashPassword(user, vm.Password);
         db.Users.Add(user);
         try { await db.SaveChangesAsync(); }
-        catch (DbUpdateException)   // two people registering the same username/email at the same moment
+        catch (DbUpdateException)
         {
             ModelState.AddModelError("", "That username or email was just taken. Please try different details.");
             return View(vm);
@@ -60,11 +59,16 @@ public class AccountController(AppDbContext db, IPasswordHasher<User> hasher,
         ViewBag.ReturnUrl = returnUrl;
         if (!ModelState.IsValid) return View(vm);
 
-        var username = vm.Username.Trim();               // case-insensitive match via the column collation
+        var username = vm.Username.Trim();
         var user = await db.Users.FirstOrDefaultAsync(u => u.Username == username);
         if (user == null || hasher.VerifyHashedPassword(user, user.PasswordHash, vm.Password) == PasswordVerificationResult.Failed)
         {
             ModelState.AddModelError("", "Invalid username or password.");
+            return View(vm);
+        }
+        if (user.IsSuspended)
+        {
+            ModelState.AddModelError("", "This account has been suspended. Please contact an administrator.");
             return View(vm);
         }
         await SignInUser(user);
@@ -80,7 +84,6 @@ public class AccountController(AppDbContext db, IPasswordHasher<User> hasher,
         return RedirectToAction(nameof(Login));
     }
 
-    // ---------------- Forgot / reset password ----------------
     [HttpGet] public IActionResult ForgotPassword() => View(new ForgotPasswordVm());
 
     [HttpPost, ValidateAntiForgeryToken]
@@ -94,7 +97,6 @@ public class AccountController(AppDbContext db, IPasswordHasher<User> hasher,
         string? link = null;
         if (user != null)
         {
-            // One-time token: random, valid for 30 minutes, stored only as a hash. A new request replaces the old one.
             var token = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
             user.ResetTokenHash = HashToken(token);
             user.ResetTokenExpires = DateTime.UtcNow.AddMinutes(30);
@@ -102,13 +104,9 @@ public class AccountController(AppDbContext db, IPasswordHasher<User> hasher,
 
             link = Url.Action(nameof(ResetPassword), "Account", new { token }, Request.Scheme);
 
-            // No email server is configured, so the link goes to the log.
-            // TO GO LIVE: send `link` to user.Email here with your email provider (SMTP, SendGrid...).
             logger.LogWarning("PASSWORD RESET LINK for {Username} (valid 30 minutes): {Link}", user.Username, link);
         }
 
-        // Same answer whether or not the email exists, so nobody can use this page to find out who has an account.
-        // The link is only ever shown on screen while developing.
         ViewBag.DevLink = env.IsDevelopment() ? link : null;
         return View("ForgotPasswordSent");
     }
@@ -128,7 +126,7 @@ public class AccountController(AppDbContext db, IPasswordHasher<User> hasher,
         if (!ModelState.IsValid) return View(vm);
 
         user.PasswordHash = hasher.HashPassword(user, vm.NewPassword);
-        user.ResetTokenHash = null;            // single use
+        user.ResetTokenHash = null;
         user.ResetTokenExpires = null;
         await db.SaveChangesAsync();
 
@@ -136,7 +134,6 @@ public class AccountController(AppDbContext db, IPasswordHasher<User> hasher,
         return RedirectToAction(nameof(Login));
     }
 
-    // ---------------- Profile ----------------
     [Authorize]
     public async Task<IActionResult> Profile()
     {
@@ -153,23 +150,57 @@ public class AccountController(AppDbContext db, IPasswordHasher<User> hasher,
         var u = await CurrentUser();
         if (u == null) return await ForceLogout();
         ViewBag.Email = u.Email;
+        ViewBag.MyId = u.Id;
+        ViewBag.AvatarPath = u.AvatarPath;
         return View(new ProfileVm { Name = u.Name, Bio = u.Bio });
     }
 
     [Authorize, HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> EditProfile(ProfileVm vm)
+    public async Task<IActionResult> EditProfile(ProfileVm vm, IFormFile? avatar, bool removeAvatar)
     {
         var u = await CurrentUser();
         if (u == null) return await ForceLogout();
         ViewBag.Email = u.Email;
+        ViewBag.MyId = u.Id;
+        ViewBag.AvatarPath = u.AvatarPath;
         if (!ModelState.IsValid) return View(vm);
 
+        string? newAvatar = null;
+        if (avatar != null && avatar.Length > 0)
+        {
+            var (saved, error) = await avatars.SaveAsync(avatar);
+            if (saved == null)
+            {
+                ModelState.AddModelError("avatar", error!);
+                return View(vm);
+            }
+            newAvatar = saved;
+        }
+
+        var oldAvatar = u.AvatarPath;
         u.Name = vm.Name;
         u.Bio = vm.Bio;
+        if (newAvatar != null) u.AvatarPath = newAvatar;
+        else if (removeAvatar) u.AvatarPath = null;
         await db.SaveChangesAsync();
-        await SignInUser(u);   // refresh the cookie so the navbar shows the new name
+        if (oldAvatar != u.AvatarPath) avatars.Delete(oldAvatar);
+        await SignInUser(u);
         TempData["Success"] = "Your profile was updated.";
         return RedirectToAction(nameof(Profile));
+    }
+
+    [Authorize, HttpGet]
+    public async Task<IActionResult> Avatar(int id, string? v = null)
+    {
+        var file = await db.Users.AsNoTracking().Where(x => x.Id == id).Select(x => x.AvatarPath).FirstOrDefaultAsync();
+        if (string.IsNullOrEmpty(file)) return NotFound();
+
+        var path = avatars.PathFor(file);
+        if (!System.IO.File.Exists(path)) return NotFound();
+
+        Response.Headers["X-Content-Type-Options"] = "nosniff";
+        Response.Headers["Cache-Control"] = "private, max-age=86400";
+        return PhysicalFile(path, avatars.ContentTypeFor(file));
     }
 
     [Authorize, HttpGet] public IActionResult ChangePassword() => View(new ChangePasswordVm());
@@ -199,10 +230,8 @@ public class AccountController(AppDbContext db, IPasswordHasher<User> hasher,
         return RedirectToAction(nameof(Profile));
     }
 
-    // ---------------- Helpers ----------------
     static string HashToken(string token) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
 
-    // The user whose unexpired reset token matches, or null
     Task<User?> UserForToken(string? token)
     {
         if (string.IsNullOrWhiteSpace(token)) return Task.FromResult<User?>(null);
@@ -225,7 +254,7 @@ public class AccountController(AppDbContext db, IPasswordHasher<User> hasher,
             new Claim(ClaimTypes.NameIdentifier, u.Id.ToString()),
             new Claim(ClaimTypes.Name, u.Name),
             new Claim(ClaimTypes.Email, u.Email),
-            new Claim(ClaimTypes.Role, u.Role)          // "User" or "Admin": drives [Authorize(Roles = "Admin")]
+            new Claim(ClaimTypes.Role, u.Role)
         }, CookieAuthenticationDefaults.AuthenticationScheme);
         return HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(id),
             new AuthenticationProperties { IsPersistent = true });

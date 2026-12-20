@@ -1,4 +1,5 @@
-﻿@using Microsoft.EntityFrameworkCore
+﻿@using System.Security.Claims
+@using Microsoft.EntityFrameworkCore
 @inject StudyBuddy.Data.AppDbContext Db
 @{
     var ctrl = ViewContext.RouteData.Values["controller"]?.ToString();
@@ -11,8 +12,17 @@
     if (isAdmin)
     {
         try { pendingGroups = await Db.Groups.CountAsync(g => g.ApprovalStatus == GroupApproval.Pending); }
-        catch { /* never let the badge break a page */ }
+        catch {  }
     }
+
+    int myId = 0;
+    string? myAvatarPath = null;
+    if (User.Identity?.IsAuthenticated == true && int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out myId))
+    {
+        try { myAvatarPath = await Db.Users.AsNoTracking().Where(u => u.Id == myId).Select(u => u.AvatarPath).FirstOrDefaultAsync(); }
+        catch {  }
+    }
+    var navAvatar = new AvatarVm(myId, User.Identity?.Name ?? "", myAvatarPath, "xs");
 }
 <!DOCTYPE html>
 <html lang="en">
@@ -26,6 +36,7 @@
     <link href="~/css/usability.css" rel="stylesheet" asp-append-version="true" />
     <link href="~/css/requests.css" rel="stylesheet" asp-append-version="true" />
     <link href="~/css/admin.css" rel="stylesheet" asp-append-version="true" />
+    <link href="~/css/features.css" rel="stylesheet" asp-append-version="true" />
 </head>
 <body class="sb-body">
 
@@ -69,7 +80,7 @@
                     </ul>
                     <div class="dropdown">
                         <button class="btn btn-outline-light btn-sm dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">
-                            <i class="bi bi-person-circle"></i> @User.Identity!.Name
+                            <partial name="_Avatar" model="navAvatar" /> @User.Identity!.Name
                         </button>
                         <ul class="dropdown-menu dropdown-menu-end sb-dropdown">
                             <li><a class="dropdown-item" asp-controller="Account" asp-action="Profile"><i class="bi bi-person"></i>My profile</a></li>
@@ -152,7 +163,7 @@
             try {
               const ref = new URL(document.referrer), target = new URL(a.href);
               if (ref.origin === location.origin && norm(ref.pathname) === norm(target.pathname)) { e.preventDefault(); history.back(); }
-            } catch (_) { /* no referrer: follow the normal link */ }
+            } catch (_) {  }
           }));
 
           
