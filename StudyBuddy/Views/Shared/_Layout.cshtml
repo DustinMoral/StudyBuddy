@@ -22,6 +22,17 @@
         try { myAvatarPath = await Db.Users.AsNoTracking().Where(u => u.Id == myId).Select(u => u.AvatarPath).FirstOrDefaultAsync(); }
         catch {  }
     }
+    int navRequests = 0, navNotes = 0, navUnread = 0;
+    if (myId > 0)
+    {
+        try
+        {
+            navRequests = await Db.Members.CountAsync(m => m.Status == MembershipStatus.Pending && m.Group.CreatorId == myId && m.Group.ApprovalStatus == GroupApproval.Approved);
+            navNotes = await Db.Notifications.CountAsync(n => n.UserId == myId && !n.IsRead);
+            navUnread = await Db.Messages.CountAsync(x => x.UserId != myId && x.Group.Members.Any(m => m.UserId == myId && m.Status == MembershipStatus.Approved && x.Id > (m.LastReadMessageId ?? 0)));
+        }
+        catch { }
+    }
     var navAvatar = new AvatarVm(myId, User.Identity?.Name ?? "", myAvatarPath, "xs");
 }
 <!DOCTYPE html>
@@ -63,8 +74,29 @@
                 {
                     <ul class="navbar-nav me-auto">
                         <li class="nav-item"><a class="nav-link @Act("Index")" asp-controller="Groups" asp-action="Index">All Groups</a></li>
-                        <li class="nav-item"><a class="nav-link @Act("My")" asp-controller="Groups" asp-action="My">My Groups</a></li>
+                        <li class="nav-item">
+                            <a class="nav-link @Act("My")" asp-controller="Groups" asp-action="My">
+                                My Groups
+                                @if (navRequests > 0)
+                                {
+                                    <span class="badge badge-pending ms-1" title="Join requests waiting for your approval"><i class="bi bi-hourglass-split"></i> @navRequests request@(navRequests == 1 ? "" : "s")</span>
+                                }
+                                @if (navUnread > 0)
+                                {
+                                    <span class="badge bg-danger ms-1" title="Unread chat messages"><i class="bi bi-chat-dots"></i> @(navUnread > 99 ? "99+" : navUnread.ToString())</span>
+                                }
+                            </a>
+                        </li>
                         <li class="nav-item"><a class="nav-link @Act("Create")" asp-controller="Groups" asp-action="Create">Create Group</a></li>
+                        <li class="nav-item">
+                            <a class="nav-link @(ctrl == "Notifications" ? "active" : "")" asp-controller="Notifications" asp-action="Index">
+                                <i class="bi bi-bell"></i> Notifications
+                                @if (navNotes > 0)
+                                {
+                                    <span class="badge bg-danger ms-1" title="Unread notifications">@(navNotes > 99 ? "99+" : navNotes.ToString())</span>
+                                }
+                            </a>
+                        </li>
                         @if (isAdmin)
                         {
                             <li class="nav-item">

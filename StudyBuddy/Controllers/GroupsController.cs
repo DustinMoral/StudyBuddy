@@ -19,6 +19,9 @@ public class GroupsController(AppDbContext db, ChatMediaStore media, IHubContext
     const int ChatPageSize = 100;
     const int OlderPageSize = 50;
 
+    async Task<int> LatestMessageId(int gid) =>
+        await db.Messages.Where(m => m.GroupId == gid).MaxAsync(m => (int?)m.Id) ?? 0;
+
     Task<int> ApprovedCount(int gid) =>
         db.Members.CountAsync(m => m.GroupId == gid && m.Status == MembershipStatus.Approved);
 
@@ -35,6 +38,13 @@ public class GroupsController(AppDbContext db, ChatMediaStore media, IHubContext
         ViewBag.PendingIds = rows.Where(r => r.Status == MembershipStatus.Pending).Select(r => r.GroupId).ToHashSet();
         ViewBag.Uid = Uid;
         ViewBag.IsAdmin = User.IsInRole(Roles.Admin);
+        var unread = await db.Members.Where(m => m.UserId == Uid && m.Status == MembershipStatus.Approved)
+            .Select(m => new
+            {
+                m.GroupId,
+                Count = db.Messages.Count(x => x.GroupId == m.GroupId && x.UserId != Uid && x.Id > (m.LastReadMessageId ?? 0))
+            }).ToListAsync();
+        ViewBag.Unread = unread.Where(u => u.Count > 0).ToDictionary(u => u.GroupId, u => u.Count);
         ViewBag.RequestsForMe = await db.Members.CountAsync(m => m.Status == MembershipStatus.Pending && m.Group.CreatorId == Uid);
     }
 
@@ -62,7 +72,8 @@ public class GroupsController(AppDbContext db, ChatMediaStore media, IHubContext
         m.UserId, sender, m.Content, m.SentAt, m.Id,
         m.AttachmentType,
         m.AttachmentPath == null ? null : Url.Action(nameof(Media), "Groups", new { id = m.Id }),
-        m.AttachmentName);
+        m.AttachmentName,
+        m.EditedAt);
 
     
     public async Task<IActionResult> Index(string? q, string? subject, string? type, string? period, string? open, int page = 1)
@@ -288,7 +299,7 @@ public class GroupsController(AppDbContext db, ChatMediaStore media, IHubContext
         {
             if (m == null)
             {
-                db.Members.Add(new GroupMember { GroupId = id, UserId = Uid, Status = MembershipStatus.Approved, JoinedAt = DateTime.UtcNow });
+                db.Members.Add(new GroupMember { GroupId = id, UserId = Uid, Status = MembershipStatus.Approved, JoinedAt = DateTime.UtcNow, LastReadMessageId = await LatestMessageId(id) });
                 await db.SaveChangesAsync();
                 TempData["Success"] = "You joined the group as an Admin.";
             }
@@ -296,6 +307,7 @@ public class GroupsController(AppDbContext db, ChatMediaStore media, IHubContext
             {
                 m.Status = MembershipStatus.Approved;
                 m.JoinedAt = DateTime.UtcNow;
+                m.LastReadMessageId = await LatestMessageId(id);
                 await db.SaveChangesAsync();
                 TempData["Success"] = "You joined the group as an Admin.";
             }
@@ -353,6 +365,8 @@ public class GroupsController(AppDbContext db, ChatMediaStore media, IHubContext
 
         r.Status = MembershipStatus.Approved;
         r.JoinedAt = DateTime.UtcNow;
+        r.LastReadMessageId = await LatestMessageId(id);
+        Notify.To(db, r.UserId, $"Your request to join {g.Subject} was approved. You can now use the group chat.", Url.Action(nameof(Details), "Groups", new { id }));
         await db.SaveChangesAsync();
         TempData["Success"] = $"{r.User.Name} was approved and can now use the group chat.";
         return RedirectToAction(nameof(Details), new { id });
@@ -370,6 +384,7 @@ public class GroupsController(AppDbContext db, ChatMediaStore media, IHubContext
         if (r == null) { TempData["Error"] = "That request no longer exists or was already handled."; return RedirectToAction(nameof(Details), new { id }); }
 
         r.Status = MembershipStatus.Rejected;
+        Notify.To(db, r.UserId, $"Your request to join {g.Subject} was declined.", Url.Action(nameof(Details), "Groups", new { id }));
         await db.SaveChangesAsync();
         TempData["Success"] = $"{r.User.Name}'s request was declined.";
         return RedirectToAction(nameof(Details), new { id });
@@ -437,7 +452,10 @@ public class GroupsController(AppDbContext db, ChatMediaStore media, IHubContext
 
             g.CreatorId = next.UserId;
             newCreator = next.User.Name;
+            Notify.To(db, next.UserId, $"You are now the creator of {g.Subject}. You can remove members and approve join requests.", Url.Action(nameof(Details), "Groups", new { id = g.Id }));
         }
+
+        if (!self) Notify.To(db, userId, $"You were removed from {g.Subject}. You can send a new request to join.", Url.Action(nameof(Details), "Groups", new { id = g.Id }));
 
         var row = await db.Members.FirstOrDefaultAsync(m => m.GroupId == g.Id && m.UserId == userId && m.Status == MembershipStatus.Approved);
         if (row != null) db.Members.Remove(row);
@@ -508,6 +526,17 @@ public class GroupsController(AppDbContext db, ChatMediaStore media, IHubContext
         rows = rows.Take(ChatPageSize).ToList();
         rows.Reverse();
         var msgs = rows.Select(m => ToDto(m, m.User.Name)).ToList();
+
+        var newest = rows.Count > 0 ? rows[^1].Id : 0;
+        if (newest > 0)
+        {
+            var mine = await db.Members.FirstOrDefaultAsync(x => x.GroupId == id && x.UserId == Uid && x.Status == MembershipStatus.Approved);
+            if (mine != null && (mine.LastReadMessageId ?? 0) < newest)
+            {
+                mine.LastReadMessageId = newest;
+                await db.SaveChangesAsync();
+            }
+        }
 
         var members = await ChatMembers(id, g.CreatorId);
 

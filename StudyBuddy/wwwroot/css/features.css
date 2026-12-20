@@ -36,3 +36,35 @@
 .pagination .page-item.disabled .page-link {
     color: #8a7a64;
 }
+
+.b-edited {
+    font-size: .7rem;
+    opacity: .75;
+}
+
+.bubble .msg-edit {
+    color: inherit;
+    opacity: .7;
+}
+
+.bubble .edit-box .form-control {
+    min-width: 8rem;
+}
+
+.note-new {
+    background: #fbf0d5;
+}
+
+@media (max-width: 575.98px) {
+    .chat-box {
+        height: 55vh;
+    }
+
+    .bubble {
+        max-width: 92%;
+    }
+
+    .navbar.sb-nav .nav-link .badge {
+        font-size: .7rem;
+    }
+}

@@ -72,6 +72,35 @@ public class StudyGroup
     [NotMapped] public string When => $"{Date:ddd, MMM d, yyyy} at {Time:h:mm tt}";
     [NotMapped] public int ApprovedCount => Members.Count(m => m.Status == MembershipStatus.Approved);
     [NotMapped] public bool IsFull => ApprovedCount >= MaxMembers;
+
+    [NotMapped] public bool StartsSoon
+    {
+        get
+        {
+            var diff = Date.ToDateTime(Time) - DateTime.Now;
+            return diff.TotalMinutes > 0 && diff.TotalHours < 24;
+        }
+    }
+
+    [NotMapped] public string StartLabel
+    {
+        get
+        {
+            var start = Date.ToDateTime(Time);
+            var diff = start - DateTime.Now;
+            if (diff.TotalMinutes <= 0) return diff.TotalHours > -3 ? "Happening now" : "Ended";
+            if (diff.TotalMinutes < 60) return $"Starts in {(int)Math.Ceiling(diff.TotalMinutes)} min";
+            if (diff.TotalHours < 24)
+            {
+                var hours = (int)diff.TotalHours;
+                return $"Starts in {hours} hour{(hours == 1 ? "" : "s")}";
+            }
+            var days = (start.Date - DateTime.Today).Days;
+            if (days == 1) return "Starts tomorrow";
+            if (days < 7) return $"Starts in {days} days";
+            return "";
+        }
+    }
 }
 
 public class GroupMember
@@ -81,6 +110,7 @@ public class GroupMember
     public int UserId { get; set; }
     public MembershipStatus Status { get; set; } = MembershipStatus.Approved;
     public DateTime JoinedAt { get; set; } = DateTime.UtcNow;
+    public int? LastReadMessageId { get; set; }
     public StudyGroup Group { get; set; } = null!;
     public User User { get; set; } = null!;
 }
@@ -92,6 +122,7 @@ public class ChatMessage
     public int UserId { get; set; }
     [MaxLength(1000)] public string Content { get; set; } = "";
     public DateTime SentAt { get; set; } = DateTime.UtcNow;
+    public DateTime? EditedAt { get; set; }
 
     [MaxLength(60)] public string? AttachmentPath { get; set; }
     [MaxLength(10)] public string? AttachmentType { get; set; }
@@ -99,6 +130,17 @@ public class ChatMessage
     [MaxLength(50)] public string? AttachmentContentType { get; set; }
 
     public StudyGroup Group { get; set; } = null!;
+    public User User { get; set; } = null!;
+}
+
+public class Notification
+{
+    public int Id { get; set; }
+    public int UserId { get; set; }
+    [MaxLength(300)] public string Text { get; set; } = "";
+    [MaxLength(200)] public string? Url { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public bool IsRead { get; set; }
     public User User { get; set; } = null!;
 }
 
@@ -248,7 +290,7 @@ public class GroupForm : IValidatableObject
 
 public record MessageDto(
     int UserId, string Sender, string Content, DateTime SentAt,
-    int Id = 0, string? MediaType = null, string? MediaUrl = null, string? MediaName = null);
+    int Id = 0, string? MediaType = null, string? MediaUrl = null, string? MediaName = null, DateTime? EditedAt = null);
 
 public record ChatMemberDto(int Id, string Name, bool IsCreator, bool IsAdmin, string? AvatarPath);
 

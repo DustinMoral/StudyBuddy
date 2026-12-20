@@ -66,7 +66,7 @@
           <i class="bi @(physical ? "bi-geo-alt" : "bi-camera-video")"></i> @Model.SessionLabel
         </span>
       </div>
-      <p class="mb-1"><i class="bi bi-calendar-event"></i> <strong>When:</strong> @Model.When</p>
+      <p class="mb-1"><i class="bi bi-calendar-event"></i> <strong>When:</strong> @Model.When @if (Model.StartLabel != "") { <span class="badge @(Model.StartsSoon ? "badge-pending" : "bg-light text-dark border") ms-1">@Model.StartLabel</span> }</p>
       @if (physical) { <p class="mb-1"><i class="bi bi-geo-alt"></i> <strong>Location:</strong> @Model.Location</p> }
       <p class="mb-1"><i class="bi bi-person-badge"></i> <strong>Created by:</strong> @Model.Creator.Name</p>
       <p class="mb-3">

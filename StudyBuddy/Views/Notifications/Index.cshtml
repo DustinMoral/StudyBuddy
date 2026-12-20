@@ -1,0 +1,67 @@
+﻿@model List<Notification>
+@{
+    ViewData["Title"] = "Notifications";
+    var unreadIds = (ViewBag.UnreadIds as HashSet<int>) ?? new HashSet<int>();
+    var empty = new EmptyStateVm
+    {
+        Icon = "bi-bell",
+        Title = "No notifications yet",
+        Text = "You'll see updates here, such as when your join request is approved or declined, or when your group is reviewed by an Admin.",
+        ActionText = "Browse groups",
+        ActionUrl = Url.Action("Index", "Groups")
+    };
+}
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3 fade-in">
+    <h2 class="mb-0">Notifications</h2>
+    @if (Model.Any())
+    {
+        <form asp-action="Clear" method="post"
+              data-confirm="All your notifications will be removed."
+              data-confirm-title="Clear notifications?"
+              data-confirm-button="Clear all">
+            <button class="btn btn-outline-secondary btn-sm"><i class="bi bi-trash"></i> Clear all</button>
+        </form>
+    }
+</div>
+
+@if (!Model.Any())
+{
+    <partial name="_EmptyState" model="empty" />
+}
+else
+{
+    <div class="card shadow-sm fade-in">
+        <ul class="list-group list-group-flush">
+            @foreach (var n in Model)
+            {
+                var isNew = unreadIds.Contains(n.Id);
+                <li class="list-group-item d-flex align-items-start gap-3 py-3 @(isNew ? "note-new" : "")">
+                    <i class="bi bi-bell@(isNew ? "-fill" : "") mt-1"></i>
+                    <div class="flex-grow-1">
+                        @if (!string.IsNullOrEmpty(n.Url) && n.Url.StartsWith("/"))
+                        {
+                            <a href="@n.Url" class="text-decoration-none @(isNew ? "fw-semibold" : "")">@n.Text</a>
+                        }
+                        else
+                        {
+                            <span class="@(isNew ? "fw-semibold" : "")">@n.Text</span>
+                        }
+                        <div class="small text-muted">
+                            <time data-utc="@DateTime.SpecifyKind(n.CreatedAt, DateTimeKind.Utc).ToString("o")">@n.CreatedAt.ToString("MMM d, yyyy h:mm tt") UTC</time>
+                        </div>
+                    </div>
+                    @if (isNew) { <span class="badge badge-pending">New</span> }
+                </li>
+            }
+        </ul>
+    </div>
+}
+
+@section Scripts {
+<script>
+  document.querySelectorAll('time[data-utc]').forEach(function (t) {
+    var d = new Date(t.dataset.utc);
+    if (!isNaN(d)) t.textContent = d.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+  });
+</script>
+}

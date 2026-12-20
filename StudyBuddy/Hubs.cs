@@ -76,6 +76,40 @@ public class ChatHub(AppDbContext db, ChatMediaStore media) : Hub
         await Clients.Group($"g{groupId}").SendAsync("MessageDeleted", messageId);
     }
 
+    public async Task MarkRead(int groupId, int messageId)
+    {
+        var member = await db.Members.FirstOrDefaultAsync(x => x.GroupId == groupId && x.UserId == Uid && x.Status == MembershipStatus.Approved);
+        if (member == null || (member.LastReadMessageId ?? 0) >= messageId) return;
+        member.LastReadMessageId = messageId;
+        await db.SaveChangesAsync();
+    }
+
+    public async Task Typing(int groupId)
+    {
+        await EnsureCanChat(groupId);
+        var name = await db.Users.Where(u => u.Id == Uid).Select(u => u.Name).FirstOrDefaultAsync();
+        if (name == null) return;
+        await Clients.OthersInGroup($"g{groupId}").SendAsync("Typing", Uid, name);
+    }
+
+    public async Task EditMessage(int groupId, int messageId, string text)
+    {
+        text = (text ?? "").Trim();
+        if (text.Length > 1000) throw new HubException("Message is too long (max 1000 characters).");
+        await EnsureCanChat(groupId);
+
+        var msg = await db.Messages.FirstOrDefaultAsync(m => m.Id == messageId && m.GroupId == groupId);
+        if (msg == null) throw new HubException("That message no longer exists.");
+        if (msg.UserId != Uid) throw new HubException("You can only edit your own messages.");
+        if (text.Length == 0 && msg.AttachmentPath == null) throw new HubException("Message cannot be empty.");
+        if (msg.Content == text) return;
+
+        msg.Content = text;
+        msg.EditedAt = DateTime.UtcNow;
+        await db.SaveChangesAsync();
+        await Clients.Group($"g{groupId}").SendAsync("MessageEdited", messageId, msg.Content, msg.EditedAt);
+    }
+
     public async Task SendMessage(int groupId, string text)
     {
         text = (text ?? "").Trim();

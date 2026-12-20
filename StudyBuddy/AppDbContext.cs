@@ -9,6 +9,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<StudyGroup> Groups => Set<StudyGroup>();
     public DbSet<GroupMember> Members => Set<GroupMember>();
     public DbSet<ChatMessage> Messages => Set<ChatMessage>();
+    public DbSet<Notification> Notifications => Set<Notification>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -32,6 +33,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         b.Entity<GroupMember>().HasIndex(m => new { m.GroupId, m.UserId }).IsUnique();
         b.Entity<GroupMember>().Property(m => m.Status)
             .HasConversion<string>().HasMaxLength(20).HasDefaultValue(MembershipStatus.Approved);
+
+        b.Entity<Notification>().HasIndex(n => new { n.UserId, n.IsRead });
+        b.Entity<Notification>().HasOne(n => n.User).WithMany().HasForeignKey(n => n.UserId).OnDelete(DeleteBehavior.Cascade);
 
         b.Entity<StudyGroup>().HasOne(g => g.Creator).WithMany().HasForeignKey(g => g.CreatorId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<GroupMember>().HasOne(m => m.Group).WithMany(g => g.Members).HasForeignKey(m => m.GroupId).OnDelete(DeleteBehavior.Cascade);

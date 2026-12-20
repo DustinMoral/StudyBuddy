@@ -106,6 +106,7 @@
             <div id="progressBar" class="progress-bar" style="width:0%"></div>
         </div>
 
+        <div id="typing" class="small text-muted mb-1" style="min-height:1.25rem" aria-live="polite"></div>
         <form id="chatForm" class="input-group">
             <button type="button" id="attachBtn" class="btn btn-outline-secondary" title="Attach a photo or video" aria-label="Attach a photo or video" disabled><i class="bi bi-paperclip"></i></button>
             <input type="file" id="fileInput" class="d-none"
@@ -199,6 +200,17 @@
           const time = document.createElement('div');
           time.className = 'b-time';
           time.textContent = new Date(m.sentAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+          if (m.editedAt) addEditedTag(time);
+          if (m.id && mine) {
+            const edit = document.createElement('button');
+            edit.type = 'button';
+            edit.className = 'btn btn-link btn-sm p-0 ms-2 msg-edit';
+            edit.title = 'Edit your message';
+            edit.setAttribute('aria-label', edit.title);
+            edit.innerHTML = '<i class="bi bi-pencil"></i>';
+            edit.addEventListener('click', () => startEdit(m.id, wrap));
+            time.append(edit);
+          }
           if (m.id && (mine || canModerate)) {
             const del = document.createElement('button');
             del.type = 'button';
@@ -215,6 +227,47 @@
           return wrap;
         }
 
+        function addEditedTag(time) {
+          if (time.querySelector('.b-edited')) return;
+          const tag = document.createElement('span');
+          tag.className = 'b-edited ms-1';
+          tag.textContent = '(edited)';
+          if (time.firstChild) time.firstChild.after(tag); else time.append(tag);
+        }
+
+        function startEdit(id, wrap) {
+          const bubble = wrap.querySelector('.bubble');
+          if (!bubble || bubble.querySelector('.edit-box')) return;
+          const body = bubble.querySelector('.b-body');
+          const box2 = document.createElement('div');
+          box2.className = 'edit-box mt-1 d-flex gap-1';
+          const field = document.createElement('input');
+          field.className = 'form-control form-control-sm';
+          field.maxLength = 1000;
+          field.value = body ? body.textContent : '';
+          const save = document.createElement('button');
+          save.type = 'button'; save.className = 'btn btn-light btn-sm'; save.textContent = 'Save';
+          const cancel = document.createElement('button');
+          cancel.type = 'button'; cancel.className = 'btn btn-outline-light btn-sm'; cancel.textContent = 'Cancel';
+          box2.append(field, save, cancel);
+          if (body) body.style.display = 'none';
+          bubble.insertBefore(box2, bubble.querySelector('.b-time'));
+          field.focus();
+
+          const close = () => { box2.remove(); if (body) body.style.display = ''; };
+          async function commit() {
+            err.textContent = '';
+            try { await conn.invoke('EditMessage', groupId, id, field.value); close(); }
+            catch (ex) { err.textContent = ex.message.replace(/^.*HubException: /, ''); }
+          }
+          save.addEventListener('click', commit);
+          cancel.addEventListener('click', close);
+          field.addEventListener('keydown', e => {
+            if (e.key === 'Enter') { e.preventDefault(); commit(); }
+            else if (e.key === 'Escape') close();
+          });
+        }
+
         async function deleteMessage(id) {
           if (!confirm('Delete this message? This cannot be undone.')) return;
           err.textContent = '';
@@ -222,11 +275,19 @@
           catch (ex) { err.textContent = ex.message.replace(/^.*HubException: /, ''); }
         }
 
+        let lastSeenId = initial.length ? initial[initial.length - 1].id : 0;
+        function markRead() {
+          if (connected && lastSeenId) conn.invoke('MarkRead', groupId, lastSeenId).catch(() => { });
+        }
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) markRead(); });
+
         function addMessage(m, animate) {
           const empty = document.getElementById('emptyChat');
           if (empty) empty.remove();
           box.append(buildMessage(m, animate, true));
           box.scrollTop = box.scrollHeight;
+          if (m.id > lastSeenId) lastSeenId = m.id;
+          if (animate && !document.hidden) markRead();
         }
         initial.forEach(m => addMessage(m, false));
 
@@ -258,7 +319,53 @@
         if (sayHi) sayHi.addEventListener('click', () => input.focus());
 
         const conn = new signalR.HubConnectionBuilder().withUrl('/chathub').withAutomaticReconnect().build();
-        conn.on('ReceiveMessage', m => addMessage(m, true));
+        const typingEl = document.getElementById('typing');
+        const typers = new Map();
+        function showTyping() {
+          const names = [...typers.values()].map(t => t.name);
+          typingEl.textContent = names.length === 0 ? ''
+            : names.length === 1 ? names[0] + ' is typing…'
+            : names.length === 2 ? names[0] + ' and ' + names[1] + ' are typing…'
+            : 'Several people are typing…';
+        }
+        conn.on('Typing', (uid, name) => {
+          const old = typers.get(uid);
+          if (old) clearTimeout(old.timer);
+          typers.set(uid, { name, timer: setTimeout(() => { typers.delete(uid); showTyping(); }, 3500) });
+          showTyping();
+        });
+        let lastTypingSent = 0;
+        input.addEventListener('input', () => {
+          if (!connected || !input.value.trim()) return;
+          const now = Date.now();
+          if (now - lastTypingSent < 2500) return;
+          lastTypingSent = now;
+          conn.invoke('Typing', groupId).catch(() => { });
+        });
+
+        conn.on('ReceiveMessage', m => {
+          const t = typers.get(m.userId);
+          if (t) { clearTimeout(t.timer); typers.delete(m.userId); showTyping(); }
+          addMessage(m, true);
+        });
+        conn.on('MessageEdited', (id, content, editedAt) => {
+          const el = box.querySelector('[data-mid="' + id + '"]');
+          if (!el) return;
+          const bubble = el.querySelector('.bubble');
+          let body = bubble.querySelector('.b-body');
+          if (content) {
+            if (!body) {
+              body = document.createElement('div');
+              body.className = 'b-body';
+              bubble.insertBefore(body, bubble.querySelector('.b-time'));
+            }
+            body.textContent = content;
+          } else if (body) {
+            body.remove();
+          }
+          const time = bubble.querySelector('.b-time');
+          if (time && editedAt) addEditedTag(time);
+        });
         async function refreshMembers() {
           try {
             const r = await fetch(membersUrl, { credentials: 'same-origin' });

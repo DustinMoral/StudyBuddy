@@ -48,6 +48,7 @@ public class AdminController(AppDbContext db, ChatMediaStore media, AvatarStore 
         if (g.ApprovalStatus != GroupApproval.Pending) { TempData["Error"] = "That group is no longer pending."; return RedirectToAction(nameof(Index)); }
 
         g.ApprovalStatus = GroupApproval.Approved;
+        Notify.To(db, g.CreatorId, $"Your group {g.Subject} was approved and is now public.", Url.Action("Details", "Groups", new { id = g.Id }));
         await db.SaveChangesAsync();
         TempData["Success"] = $"\"{g.Subject}: {g.Topic}\" was approved and is now public.";
         return RedirectToAction(nameof(Index));
@@ -61,6 +62,7 @@ public class AdminController(AppDbContext db, ChatMediaStore media, AvatarStore 
         if (g.ApprovalStatus != GroupApproval.Pending) { TempData["Error"] = "That group is no longer pending."; return RedirectToAction(nameof(Index)); }
 
         g.ApprovalStatus = GroupApproval.Rejected;
+        Notify.To(db, g.CreatorId, $"Your group {g.Subject} was rejected by an Admin. Open it, edit it and submit it again.", Url.Action("Details", "Groups", new { id = g.Id }));
         await db.SaveChangesAsync();
         TempData["Success"] = $"\"{g.Subject}: {g.Topic}\" was rejected. Its creator can edit it and submit it again.";
         return RedirectToAction(nameof(Index));
@@ -140,7 +142,12 @@ public class AdminController(AppDbContext db, ChatMediaStore media, AvatarStore 
                 .Where(m => m.GroupId == g.Id && m.Status == MembershipStatus.Approved && m.UserId != id && !m.User.IsSuspended)
                 .OrderBy(m => m.JoinedAt).ThenBy(m => m.Id)
                 .FirstOrDefaultAsync();
-            if (next != null) { g.CreatorId = next.UserId; handedOver++; }
+            if (next != null)
+            {
+                g.CreatorId = next.UserId;
+                handedOver++;
+                Notify.To(db, next.UserId, $"You are now the creator of {g.Subject}. You can remove members and approve join requests.", Url.Action("Details", "Groups", new { id = g.Id }));
+            }
             else deletedGroupIds.Add(g.Id);
         }
         await db.SaveChangesAsync();
