@@ -260,6 +260,7 @@ public class ChatVm
     public int MyId { get; set; }
     public int MaxMembers { get; set; }
     public bool CanModerate { get; set; }
+    public bool IsAdmin { get; set; }
     public bool HasOlder { get; set; }
     public List<MessageDto> Messages { get; set; } = new();
     public List<ChatMemberDto> Members { get; set; } = new();

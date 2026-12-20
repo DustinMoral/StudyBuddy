@@ -172,7 +172,9 @@
           const modal = (typeof bootstrap !== 'undefined') ? new bootstrap.Modal(modalEl) : null;
           let pending = null;
 
-          document.querySelectorAll('form[data-confirm]').forEach(f => f.addEventListener('submit', e => {
+          document.addEventListener('submit', e => {
+            const f = e.target;
+            if (!(f instanceof HTMLFormElement) || !f.hasAttribute('data-confirm')) return;
             if (f.dataset.confirmed) return;
             e.preventDefault();
             if (!modal) { if (confirm(f.dataset.confirm)) { f.dataset.confirmed = '1'; f.submit(); } return; }
@@ -181,7 +183,7 @@
             document.getElementById('confirmText').textContent = f.dataset.confirm;
             okBtn.textContent = f.dataset.confirmButton || 'Confirm';
             modal.show();
-          }));
+          });
           okBtn.addEventListener('click', () => {
             if (!pending) return;
             pending.dataset.confirmed = '1';

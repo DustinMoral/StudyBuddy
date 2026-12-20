@@ -6,6 +6,22 @@ using StudyBuddy.Models;
 using StudyBuddy.Services;
 namespace StudyBuddy.Hubs;
 
+public static class ChatPresence
+{
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<(string Connection, int Group), int> map = new();
+
+    public static void Add(string connectionId, int groupId, int userId) => map[(connectionId, groupId)] = userId;
+
+    public static void RemoveConnection(string connectionId)
+    {
+        foreach (var key in map.Keys.Where(k => k.Connection == connectionId).ToList())
+            map.TryRemove(key, out _);
+    }
+
+    public static List<string> ConnectionsOf(int groupId, int userId) =>
+        map.Where(kv => kv.Key.Group == groupId && kv.Value == userId).Select(kv => kv.Key.Connection).ToList();
+}
+
 [Authorize]
 public class ChatHub(AppDbContext db, ChatMediaStore media) : Hub
 {
@@ -31,6 +47,13 @@ public class ChatHub(AppDbContext db, ChatMediaStore media) : Hub
     {
         await EnsureCanChat(groupId);
         await Groups.AddToGroupAsync(Context.ConnectionId, $"g{groupId}");
+        ChatPresence.Add(Context.ConnectionId, groupId, Uid);
+    }
+
+    public override Task OnDisconnectedAsync(Exception? exception)
+    {
+        ChatPresence.RemoveConnection(Context.ConnectionId);
+        return base.OnDisconnectedAsync(exception);
     }
 
     public async Task DeleteMessage(int groupId, int messageId)

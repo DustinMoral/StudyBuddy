@@ -148,6 +148,7 @@ public class GroupsController(AppDbContext db, ChatMediaStore media, IHubContext
 
         if (g.ApprovalStatus != GroupApproval.Approved && !owner && !admin && !approvedMember) return NotFound();
 
+        ViewBag.Uid = Uid;
         ViewBag.IsOwner = owner;
         ViewBag.IsAdmin = admin;
         ViewBag.IsMember = owner || approvedMember;
@@ -379,15 +380,107 @@ public class GroupsController(AppDbContext db, ChatMediaStore media, IHubContext
     {
         var g = await db.Groups.FindAsync(id);
         if (g == null) return NotFound();
-        if (g.CreatorId == Uid) { TempData["Error"] = "The creator can't leave the group. Delete it instead."; return RedirectToAction(nameof(Details), new { id }); }
 
-        var m = await db.Members.FirstOrDefaultAsync(x => x.GroupId == id && x.UserId == Uid && x.Status == MembershipStatus.Approved);
-        if (m == null) { TempData["Error"] = "You are not a member of this group."; return RedirectToAction(nameof(Details), new { id }); }
+        var isMember = await db.Members.AnyAsync(x => x.GroupId == id && x.UserId == Uid && x.Status == MembershipStatus.Approved);
+        if (!isMember && g.CreatorId != Uid) { TempData["Error"] = "You are not a member of this group."; return RedirectToAction(nameof(Details), new { id }); }
 
-        db.Members.Remove(m);
-        await db.SaveChangesAsync();
-        TempData["Success"] = "You left the group.";
+        var (error, newCreator) = await RemoveMember(g, Uid, true, "You left this group.");
+        if (error != null) { TempData["Error"] = error; return RedirectToAction(nameof(Details), new { id }); }
+
+        TempData["Success"] = newCreator == null ? "You left the group." : $"You left the group. {newCreator} is now the creator.";
         return RedirectToAction(nameof(My));
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> Kick(int id, int userId, string? returnTo)
+    {
+        var g = await db.Groups.FindAsync(id);
+        if (g == null) return NotFound();
+
+        IActionResult Back() => returnTo == "chat"
+            ? RedirectToAction(nameof(Chat), new { id })
+            : RedirectToAction(nameof(Details), new { id });
+
+        var isAdmin = User.IsInRole(Roles.Admin);
+        if (!isAdmin && g.CreatorId != Uid) { TempData["Error"] = "Only the group creator or an Admin can remove members."; return Back(); }
+        if (userId == Uid) { TempData["Error"] = "Use Leave group to leave."; return Back(); }
+
+        var target = await db.Members.Include(m => m.User)
+            .FirstOrDefaultAsync(m => m.GroupId == id && m.UserId == userId && m.Status == MembershipStatus.Approved);
+        if (target == null) { TempData["Error"] = "That person is no longer a member of this group."; return Back(); }
+        if (!isAdmin && target.User.Role == Roles.Admin) { TempData["Error"] = "Only an Admin can remove another Admin."; return Back(); }
+
+        var name = target.User.Name;
+        var (error, newCreator) = await RemoveMember(g, userId, false, "You were removed from this group.");
+        if (error != null) { TempData["Error"] = error; return Back(); }
+
+        TempData["Success"] = newCreator == null
+            ? $"{name} was removed from the group."
+            : $"{name} was removed from the group. {newCreator} is now the creator.";
+        return Back();
+    }
+
+    async Task<(string? Error, string? NewCreator)> RemoveMember(StudyGroup g, int userId, bool self, string notice)
+    {
+        string? newCreator = null;
+
+        if (g.CreatorId == userId)
+        {
+            var next = await db.Members.Include(m => m.User)
+                .Where(m => m.GroupId == g.Id && m.Status == MembershipStatus.Approved && m.UserId != userId && !m.User.IsSuspended)
+                .OrderBy(m => m.JoinedAt).ThenBy(m => m.Id)
+                .FirstOrDefaultAsync();
+            if (next == null)
+                return (self
+                    ? "You are the only active member, so you can't leave. Delete the group instead."
+                    : "That person is the only active member, so they can't be removed. Delete the group instead.", null);
+
+            g.CreatorId = next.UserId;
+            newCreator = next.User.Name;
+        }
+
+        var row = await db.Members.FirstOrDefaultAsync(m => m.GroupId == g.Id && m.UserId == userId && m.Status == MembershipStatus.Approved);
+        if (row != null) db.Members.Remove(row);
+        await db.SaveChangesAsync();
+
+        try
+        {
+            await hub.Clients.User(userId.ToString()).SendAsync("RemovedFromGroup", g.Id, notice);
+            foreach (var connection in ChatPresence.ConnectionsOf(g.Id, userId))
+                await hub.Groups.RemoveFromGroupAsync(connection, $"g{g.Id}");
+            await hub.Clients.Group($"g{g.Id}").SendAsync("MembersChanged");
+        }
+        catch { }
+
+        return (null, newCreator);
+    }
+
+    async Task<List<ChatMemberDto>> ChatMembers(int gid, int creatorId)
+    {
+        var members = await db.Members
+            .Where(m => m.GroupId == gid && m.Status == MembershipStatus.Approved)
+            .OrderBy(m => m.JoinedAt)
+            .Select(m => new ChatMemberDto(m.UserId, m.User.Name, m.UserId == creatorId, m.User.Role == Roles.Admin, m.User.AvatarPath))
+            .ToListAsync();
+        return members.OrderByDescending(m => m.IsCreator).ToList();
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> MembersPanel(int id)
+    {
+        var g = await db.Groups.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && x.ApprovalStatus == GroupApproval.Approved);
+        if (g == null || !await CanAccess(id)) return NotFound();
+
+        var admin = User.IsInRole(Roles.Admin);
+        return PartialView("_ChatMembers", new ChatVm
+        {
+            GroupId = id,
+            MyId = Uid,
+            MaxMembers = g.MaxMembers,
+            CanModerate = g.CreatorId == Uid || admin,
+            IsAdmin = admin,
+            Members = await ChatMembers(id, g.CreatorId)
+        });
     }
 
     public async Task<IActionResult> Chat(int id)
@@ -416,13 +509,7 @@ public class GroupsController(AppDbContext db, ChatMediaStore media, IHubContext
         rows.Reverse();
         var msgs = rows.Select(m => ToDto(m, m.User.Name)).ToList();
 
-        var creatorId = g.CreatorId;
-        var members = await db.Members
-            .Where(m => m.GroupId == id && m.Status == MembershipStatus.Approved)
-            .OrderBy(m => m.JoinedAt)
-            .Select(m => new ChatMemberDto(m.UserId, m.User.Name, m.UserId == creatorId, m.User.Role == Roles.Admin, m.User.AvatarPath))
-            .ToListAsync();
-        members = members.OrderByDescending(m => m.IsCreator).ToList();
+        var members = await ChatMembers(id, g.CreatorId);
 
         var where = g.SessionType == SessionKind.Physical ? $"{g.SessionLabel} at {g.Location}" : g.SessionLabel;
         return View(new ChatVm
@@ -433,6 +520,7 @@ public class GroupsController(AppDbContext db, ChatMediaStore media, IHubContext
             MyId = Uid,
             MaxMembers = g.MaxMembers,
             CanModerate = g.CreatorId == Uid || User.IsInRole(Roles.Admin),
+            IsAdmin = User.IsInRole(Roles.Admin),
             HasOlder = hasOlder,
             Messages = msgs,
             Members = members

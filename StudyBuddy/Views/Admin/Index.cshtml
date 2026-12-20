@@ -198,7 +198,7 @@
                                 </form>
                             }
                             <form asp-action="DeleteUser" asp-route-id="@u.Id" method="post"
-                                  data-confirm="This permanently deletes @u.Name's account, the groups they created, their memberships and their chat messages. This can't be undone."
+                                  data-confirm="This permanently deletes @u.Name's account, their memberships and their chat messages. Groups they created pass to the member who joined first, and are deleted only if no other active member is in them. This can't be undone."
                                   data-confirm-title="Delete @u.Name?"
                                   data-confirm-button="Delete user">
                                 <button class="btn btn-outline-danger btn-sm"><i class="bi bi-trash"></i> Delete</button>

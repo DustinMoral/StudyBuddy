@@ -4,6 +4,7 @@
     var back = Url.Action("Details", "Groups", new { id = Model.GroupId });
     var uploadUrl = Url.Action("Upload", "Groups", new { id = Model.GroupId });
     var olderUrl = Url.Action("Older", "Groups", new { id = Model.GroupId });
+    var membersUrl = Url.Action("MembersPanel", "Groups", new { id = Model.GroupId });
 }
 <style>
     
@@ -118,24 +119,8 @@
 </div>
 </div>
 
-<div class="col-lg-3">
-    <div class="card shadow-sm fade-in">
-        <div class="card-header fw-semibold"><i class="bi bi-people"></i> Members (@Model.Members.Count of @Model.MaxMembers)</div>
-        <ul class="list-group list-group-flush members-list">
-            @foreach (var member in Model.Members)
-            {
-                var memberAvatar = new AvatarVm(member.Id, member.Name, member.AvatarPath, "sm");
-                <li class="list-group-item d-flex align-items-center gap-2">
-                    <partial name="_Avatar" model="memberAvatar" />
-                    <span class="text-break flex-grow-1">@(member.Name + (member.Id == Model.MyId ? " (you)" : ""))</span>
-                    <span class="d-flex flex-column align-items-end gap-1">
-                        @if (member.IsCreator) { <span class="badge badge-creator">Creator</span> }
-                        @if (member.IsAdmin) { <span class="badge badge-online"><i class="bi bi-shield-lock"></i> Admin</span> }
-                    </span>
-                </li>
-            }
-        </ul>
-    </div>
+<div class="col-lg-3 fade-in">
+    <partial name="_ChatMembers" model="Model" />
 </div>
 </div>
 @section Scripts {
@@ -144,6 +129,8 @@
         const groupId = @Model.GroupId, myId = @Model.MyId, canModerate = @(Model.CanModerate ? "true" : "false");
         const uploadUrl = @Html.Raw(Json.Serialize(uploadUrl));
         const olderUrl = @Html.Raw(Json.Serialize(olderUrl));
+        const membersUrl = @Html.Raw(Json.Serialize(membersUrl));
+        const detailsUrl = @Html.Raw(Json.Serialize(back));
         const initial = @Json.Serialize(Model.Messages);
         const box = document.getElementById('messages'), input = document.getElementById('msgInput'),
               btn = document.getElementById('sendBtn'), statusEl = document.getElementById('status'),
@@ -272,6 +259,28 @@
 
         const conn = new signalR.HubConnectionBuilder().withUrl('/chathub').withAutomaticReconnect().build();
         conn.on('ReceiveMessage', m => addMessage(m, true));
+        async function refreshMembers() {
+          try {
+            const r = await fetch(membersUrl, { credentials: 'same-origin' });
+            if (!r.ok) return;
+            const holder = document.createElement('div');
+            holder.innerHTML = await r.text();
+            const fresh = holder.firstElementChild;
+            if (!fresh) return;
+            const nowCanModerate = fresh.dataset.canModerate === '1';
+            document.getElementById('membersPanel').replaceWith(fresh);
+            if (nowCanModerate && !canModerate) location.reload();
+          } catch (_) { }
+        }
+        conn.on('MembersChanged', refreshMembers);
+        conn.on('RemovedFromGroup', (gid, message) => {
+          if (gid !== groupId) return;
+          connected = false;
+          refreshControls();
+          setStatus('Removed', 'off');
+          err.textContent = message || 'You are no longer a member of this group.';
+          setTimeout(() => { location.href = detailsUrl; }, 2500);
+        });
         conn.on('MessageDeleted', id => {
           const el = box.querySelector('[data-mid="' + id + '"]');
           if (el) el.remove();

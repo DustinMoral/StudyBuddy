@@ -1,0 +1,32 @@
+﻿@model ChatVm
+<div id="membersPanel" data-can-moderate="@(Model.CanModerate ? "1" : "0")">
+    <div class="card shadow-sm">
+        <div class="card-header fw-semibold"><i class="bi bi-people"></i> Members (@Model.Members.Count of @Model.MaxMembers)</div>
+        <ul class="list-group list-group-flush members-list">
+            @foreach (var member in Model.Members)
+            {
+                var memberAvatar = new AvatarVm(member.Id, member.Name, member.AvatarPath, "sm");
+                var canRemove = Model.CanModerate && member.Id != Model.MyId && (Model.IsAdmin || !member.IsAdmin);
+                <li class="list-group-item d-flex align-items-center gap-2">
+                    <partial name="_Avatar" model="memberAvatar" />
+                    <span class="text-break flex-grow-1">@(member.Name + (member.Id == Model.MyId ? " (you)" : ""))</span>
+                    <span class="d-flex flex-column align-items-end gap-1">
+                        @if (member.IsCreator) { <span class="badge badge-creator">Creator</span> }
+                        @if (member.IsAdmin) { <span class="badge badge-online"><i class="bi bi-shield-lock"></i> Admin</span> }
+                    </span>
+                    @if (canRemove)
+                    {
+                        <form asp-controller="Groups" asp-action="Kick" asp-route-id="@Model.GroupId" method="post"
+                              data-confirm="@(member.Name + " will be removed from the group and can send a new request later." + (member.IsCreator ? " The member who joined first becomes the new creator." : ""))"
+                              data-confirm-title="Remove @member.Name?"
+                              data-confirm-button="Remove">
+                            <input type="hidden" name="userId" value="@member.Id" />
+                            <input type="hidden" name="returnTo" value="chat" />
+                            <button class="btn btn-outline-danger btn-sm py-0 px-1" title="Remove @member.Name" aria-label="Remove @member.Name"><i class="bi bi-person-dash"></i></button>
+                        </form>
+                    }
+                </li>
+            }
+        </ul>
+    </div>
+</div>

@@ -9,6 +9,9 @@
 
   var approved = Model.Members.Where(m => m.Status == MembershipStatus.Approved).OrderBy(m => m.JoinedAt).ToList();
   bool full = approved.Count >= Model.MaxMembers;
+  int myId = ViewBag.Uid;
+  var successor = approved.Where(m => m.UserId != Model.CreatorId && !m.User.IsSuspended)
+    .OrderBy(m => m.JoinedAt).ThenBy(m => m.Id).FirstOrDefault();
   var pending = isOwner && live
     ? Model.Members.Where(m => m.Status == MembershipStatus.Pending).OrderBy(m => m.JoinedAt).ToList()
     : new List<GroupMember>();
@@ -86,6 +89,15 @@
           <a asp-action="Chat" asp-route-id="@Model.Id" class="btn btn-primary"><span class="live-dot light me-2"></span>Open chat</a>
           <a asp-action="Edit" asp-route-id="@Model.Id" class="btn btn-outline-secondary">Edit</a>
           <a asp-action="Delete" asp-route-id="@Model.Id" class="btn btn-outline-danger">Delete</a>
+          @if (successor != null)
+          {
+            <form asp-action="Leave" asp-route-id="@Model.Id" method="post"
+                  data-confirm="You will stop being the creator. @successor.User.Name, who joined first, becomes the new creator and can remove members and approve requests."
+                  data-confirm-title="Leave @Model.Subject?"
+                  data-confirm-button="Leave group">
+              <button class="btn btn-outline-danger">Leave group</button>
+            </form>
+          }
         }
         else if (myStatus == "Approved")
         {
@@ -212,11 +224,22 @@
       @foreach (var m in approved)
       {
         var memberAvatar = new AvatarVm(m.UserId, m.User.Name, m.User.AvatarPath, "sm");
+        var canRemove = (isOwner || isAdmin) && m.UserId != myId && (isAdmin || m.User.Role != Roles.Admin);
         <li class="list-group-item d-flex justify-content-between align-items-center gap-2">
           <span class="text-break d-flex align-items-center gap-2"><partial name="_Avatar" model="memberAvatar" /> @m.User.Name</span>
-          <span class="d-flex gap-1">
+          <span class="d-flex gap-1 align-items-center">
             @if (m.User.Role == Roles.Admin) { <span class="badge badge-online"><i class="bi bi-shield-lock"></i> Admin</span> }
             @if (m.UserId == Model.CreatorId) { <span class="badge badge-creator">Creator</span> }
+            @if (canRemove)
+            {
+              <form asp-action="Kick" asp-route-id="@Model.Id" method="post"
+                    data-confirm="@(m.User.Name + " will be removed from the group and can send a new request later." + (m.UserId == Model.CreatorId ? " The member who joined first becomes the new creator." : ""))"
+                    data-confirm-title="Remove @m.User.Name?"
+                    data-confirm-button="Remove">
+                <input type="hidden" name="userId" value="@m.UserId" />
+                <button class="btn btn-outline-danger btn-sm py-0 px-1" title="Remove @m.User.Name" aria-label="Remove @m.User.Name"><i class="bi bi-person-dash"></i></button>
+              </form>
+            }
           </span>
         </li>
       }
