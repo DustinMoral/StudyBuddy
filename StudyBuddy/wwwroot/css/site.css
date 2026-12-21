@@ -70,7 +70,7 @@ h1, h2, h3, h4, h5, h6, .navbar-brand, .card-title {
     .sb-float i {
         position: absolute;
         color: var(--sb-khaki);
-        opacity: .22;
+        opacity: .45;
         will-change: transform;
         animation: sbDrift var(--d, 22s) ease-in-out var(--delay, 0s) infinite alternate;
     }
