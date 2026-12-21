@@ -30,7 +30,7 @@
 }
 
 body.sb-body {
-    background: linear-gradient(180deg, #fbf6ea 0%, #f4ead2 100%) fixed;
+    background: linear-gradient(180deg, #efe3c6 0%, #e2d1a8 100%) fixed;
     color: var(--sb-espresso);
 }
 
@@ -69,8 +69,8 @@ h1, h2, h3, h4, h5, h6, .navbar-brand, .card-title {
 
     .sb-float i {
         position: absolute;
-        color: var(--sb-khaki);
-        opacity: .45;
+        color: #8a6f50;
+        opacity: .32;
         will-change: transform;
         animation: sbDrift var(--d, 22s) ease-in-out var(--delay, 0s) infinite alternate;
     }
